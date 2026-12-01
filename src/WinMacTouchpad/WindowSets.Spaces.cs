@@ -4,9 +4,9 @@ namespace WinMacTouchpad;
 
 internal sealed partial class WindowSets
 {
-    private readonly Dictionary<string, FullscreenSpaceList> fullscreenSpaces = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SpaceList> spacesByMonitor = new(StringComparer.OrdinalIgnoreCase);
 
-    internal string? SwitchFullscreenAtPoint(Point point, int direction)
+    internal string? SwitchSpaceAtPoint(Point point, int direction)
     {
         if (direction == 0)
         {
@@ -27,11 +27,11 @@ internal sealed partial class WindowSets
 
         PruneClosedWindows();
 
-        var detected = FullscreenWindows.Find(monitor);
+        var detected = findSpaceWindows(monitor);
         var visible = new List<nint>(detected.Count);
         foreach (var window in detected)
         {
-            if (IsOnCurrentDesktop(window) && TrackFullscreen(window))
+            if (IsOnCurrentDesktop(window) && TrackSpaceWindow(window))
             {
                 visible.Add(window);
             }
@@ -40,7 +40,7 @@ internal sealed partial class WindowSets
         var available = new HashSet<nint>(visible);
         foreach (var (window, assigned) in windows)
         {
-            if (!assigned.WasFullscreen || available.Contains(window) ||
+            if (!assigned.WasInSpace || available.Contains(window) ||
                 MonitorFromWindow(window, 0) != monitor || !IsOnCurrentDesktop(window))
             {
                 continue;
@@ -53,7 +53,7 @@ internal sealed partial class WindowSets
             }
             else if (!owned && assigned.Pending.Count == 0)
             {
-                assigned.WasFullscreen = false;
+                assigned.WasInSpace = false;
                 if (assigned.SetIndex is null)
                 {
                     RemovePropW(window, marker);
@@ -62,10 +62,10 @@ internal sealed partial class WindowSets
             }
         }
 
-        if (!fullscreenSpaces.TryGetValue(name, out var spaces))
+        if (!spacesByMonitor.TryGetValue(name, out var spaces))
         {
-            spaces = new FullscreenSpaceList();
-            fullscreenSpaces.Add(name, spaces);
+            spaces = new SpaceList();
+            spacesByMonitor.Add(name, spaces);
         }
 
         spaces.Windows.RemoveAll(window => !available.Contains(window));
@@ -112,13 +112,13 @@ internal sealed partial class WindowSets
         }
 
         spaces.LastTarget = target;
-        return complete ? null : "Некоторые полноэкранные окна не приняли команду переключения.";
+        return complete ? null : "Некоторые окна не приняли команду переключения.";
     }
 
     private bool IsTrackedOnMonitor(nint window, nint monitor) =>
         GetPropW(window, marker) != 0 && MonitorFromWindow(window, 0) == monitor;
 
-    private bool TrackFullscreen(nint window)
+    private bool TrackSpaceWindow(nint window)
     {
         if (!windows.TryGetValue(window, out var assigned))
         {
@@ -131,11 +131,11 @@ internal sealed partial class WindowSets
             windows.Add(window, assigned);
         }
 
-        assigned.WasFullscreen = true;
+        assigned.WasInSpace = true;
         return true;
     }
 
-    private sealed class FullscreenSpaceList
+    private sealed class SpaceList
     {
         internal readonly List<nint> Windows = [];
         internal nint LastTarget;

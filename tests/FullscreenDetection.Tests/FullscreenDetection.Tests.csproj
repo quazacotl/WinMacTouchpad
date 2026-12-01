@@ -8,6 +8,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/WinMacTouchpad/FullscreenWindows.cs" Link="FullscreenWindows.cs" />
+    <Compile Include="../../src/WinMacTouchpad/SpaceWindows.cs" Link="SpaceWindows.cs" />
   </ItemGroup>
 </Project>

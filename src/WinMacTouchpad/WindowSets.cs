@@ -11,10 +11,12 @@ internal sealed partial class WindowSets : IDisposable
     private readonly string marker = $"WinMacTouchpad.{Guid.NewGuid():N}";
     private readonly IVirtualDesktopManager? desktops = CreateDesktopManager();
     private readonly WinEventProcedure onWindowChange;
+    private readonly Func<nint, IReadOnlyList<nint>> findSpaceWindows;
     private nint windowHook;
 
-    internal WindowSets()
+    internal WindowSets(Func<nint, IReadOnlyList<nint>>? findSpaceWindows = null)
     {
+        this.findSpaceWindows = findSpaceWindows ?? SpaceWindows.Find;
         onWindowChange = ObserveMinimizeChange;
         windowHook = SetWinEventHook(MinimizeStart, MinimizeEnd, 0, onWindowChange, 0, 0, 0);
     }
@@ -83,7 +85,7 @@ internal sealed partial class WindowSets : IDisposable
             return "Не удалось определить положение курсора.";
         }
 
-        return automatic ? SwitchFullscreenAtPoint(point, direction) : SwitchAtPoint(point, direction);
+        return automatic ? SwitchSpaceAtPoint(point, direction) : SwitchAtPoint(point, direction);
     }
 
     internal string? SwitchAtPoint(Point point, int direction)
@@ -268,7 +270,7 @@ internal sealed partial class WindowSets : IDisposable
     {
         internal readonly Queue<VisibilityRequest> Pending = new();
         internal int? SetIndex;
-        internal bool WasFullscreen;
+        internal bool WasInSpace;
         internal bool RequestedMinimized;
         internal bool OwnsMinimization;
     }

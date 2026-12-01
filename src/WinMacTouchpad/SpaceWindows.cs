@@ -3,7 +3,7 @@ using System.Text;
 
 namespace WinMacTouchpad;
 
-internal static class FullscreenWindows
+internal static class SpaceWindows
 {
     private const int StyleIndex = -16;
     private const int ExtendedStyleIndex = -20;
@@ -50,7 +50,7 @@ internal static class FullscreenWindows
         if (window == shell || !IsWindowVisible(window) || IsIconic(window) ||
             MonitorFromWindow(window, 0) != monitor || GetWindow(window, Owner) != 0 ||
             (GetWindowLongW(window, ExtendedStyleIndex) & (ToolWindow | NoActivate)) != 0 ||
-            (GetWindowLongW(window, StyleIndex) & (Caption | ResizeFrame | Child)) != 0)
+            (GetWindowLongW(window, StyleIndex) & Child) != 0)
         {
             return false;
         }
@@ -71,8 +71,13 @@ internal static class FullscreenWindows
             return false;
         }
 
-        // Chromium снимает заголовок и рамку при входе в полный экран, но может сохранить WS_MAXIMIZE.
-        if (IsZoomed(window) && !name.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal))
+        if (IsZoomed(window))
+        {
+            return true;
+        }
+
+        // Для окон без состояния Maximized проверяем полноэкранный режим по рамке и границам.
+        if ((GetWindowLongW(window, StyleIndex) & (Caption | ResizeFrame)) != 0)
         {
             return false;
         }

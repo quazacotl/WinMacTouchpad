@@ -20,18 +20,18 @@ internal static class Program
         Application.DoEvents();
 
         var monitor = MonitorFromPoint(main.Bounds.Location, 0);
-        var matches = FullscreenWindows.Find(monitor).ToList();
+        var matches = SpaceWindows.Find(monitor).ToList();
         Require(matches.Contains(fullscreen.Handle) && matches.Contains(covered.Handle),
             "Два полноэкранных окна находятся на основном дисплее.");
         Require(matches.IndexOf(covered.Handle) < matches.IndexOf(fullscreen.Handle),
             "Находится порядок окон от переднего плана к заднему.");
-        Require(!matches.Contains(regular.Handle), "Развёрнутое окно с рамкой исключено.");
+        Require(matches.Contains(regular.Handle), "Обычное развёрнутое окно распознаётся без F11.");
         Require(!matches.Contains(tool.Handle), "Служебное окно исключено.");
 
         if (other is not null && independent is not null)
         {
             Require(!matches.Contains(independent.Handle), "Чужой дисплей исключён.");
-            var otherMatches = FullscreenWindows.Find(MonitorFromPoint(other.Bounds.Location, 0));
+            var otherMatches = SpaceWindows.Find(MonitorFromPoint(other.Bounds.Location, 0));
             Require(otherMatches.Contains(independent.Handle) && !otherMatches.Contains(fullscreen.Handle),
                 "Дополнительный дисплей имеет собственные окна.");
         }
@@ -39,13 +39,13 @@ internal static class Program
         fullscreen.WindowState = FormWindowState.Minimized;
         covered.Bounds = main.WorkingArea with { Width = 400, Height = 300 };
         Application.DoEvents();
-        matches = FullscreenWindows.Find(monitor).ToList();
+        matches = SpaceWindows.Find(monitor).ToList();
         Require(!matches.Contains(fullscreen.Handle), "Свёрнутое окно исключено.");
         Require(!matches.Contains(covered.Handle), "Окно после выхода из полноэкранного режима исключено.");
 
         Console.WriteLine(other is null
-            ? "Проверка полноэкранных окон на одном мониторе пройдена."
-            : "Проверка полноэкранных окон на двух мониторах пройдена.");
+            ? "Проверка развёрнутых и полноэкранных окон на одном мониторе пройдена."
+            : "Проверка развёрнутых и полноэкранных окон на двух мониторах пройдена.");
     }
 
     private static Form Open(Rectangle bounds, FormBorderStyle borderStyle, bool toolWindow = false)
