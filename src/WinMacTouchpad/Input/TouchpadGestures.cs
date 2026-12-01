@@ -4,26 +4,29 @@ internal enum DragPhase { None, Start, Move, End }
 
 internal readonly record struct DragUpdate(DragPhase Phase, double Dx = 0, double Dy = 0);
 
-internal readonly record struct GestureFrame(SwipeDirection Swipe = SwipeDirection.None, DragUpdate Drag = default);
+internal readonly record struct GestureFrame(SwipeDirection Swipe = SwipeDirection.None, DragUpdate Drag = default,
+    SpaceSwipeUpdate Space = default);
 
 internal sealed class TouchpadGestures
 {
     private readonly SwipeRecognizer swipe = new();
     private readonly ThreeFingerDrag drag = new();
 
-    internal GestureFrame Read(ReadOnlySpan<TouchContact> contacts, ushort scanTime, bool overviewOpen = false)
+    internal GestureFrame Read(ReadOnlySpan<TouchContact> contacts, ushort scanTime, bool overviewOpen = false,
+        bool animateSpaces = true)
     {
         var dragUpdate = drag.Read(contacts, scanTime, enabled: !overviewOpen);
         if (dragUpdate.Phase == DragPhase.Start)
             swipe.Invalidate();
 
-        return new(swipe.Read(contacts, overviewOpen), dragUpdate);
+        var direction = swipe.Read(contacts, overviewOpen, animateSpaces);
+        return new(direction, dragUpdate, swipe.Space);
     }
 
     internal GestureFrame Invalidate()
     {
         swipe.Invalidate();
-        return new(Drag: drag.Cancel());
+        return new(Drag: drag.Cancel(), Space: swipe.Space);
     }
 
     private sealed class ThreeFingerDrag

@@ -2,6 +2,8 @@ using static WinMacTouchpad.WindowSetsNative;
 
 namespace WinMacTouchpad;
 
+internal readonly record struct SpaceSwitch(nint Monitor, string Name, nint Current, nint Target);
+
 internal sealed partial class WindowSets
 {
     private readonly Dictionary<string, SpaceList> spacesByMonitor = new(StringComparer.OrdinalIgnoreCase);
@@ -9,6 +11,13 @@ internal sealed partial class WindowSets
 
     internal string? SwitchSpaceAtPoint(Point point, int direction)
     {
+        var error = PrepareSpaceSwitch(point, direction, out var planned);
+        return planned is { } plan ? ApplySpaceSwitch(plan) : error;
+    }
+
+    internal string? PrepareSpaceSwitch(Point point, int direction, out SpaceSwitch? planned)
+    {
+        planned = null;
         if (direction == 0)
         {
             return null;
@@ -48,19 +57,20 @@ internal sealed partial class WindowSets
 
         var current = CurrentSpace(spaces, visible, dedicated);
         var currentIndex = spaces.Dedicated.IndexOf(current);
-        var targetIndex = Math.Clamp(currentIndex + Math.Sign(direction), -1, spaces.Dedicated.Count - 1);
-        var target = targetIndex < 0 ? 0 : spaces.Dedicated[targetIndex];
-        if (target == current)
-        {
-            return null;
-        }
+        var targetIndex = currentIndex + Math.Sign(direction);
+        if (targetIndex >= 0 && targetIndex < spaces.Dedicated.Count)
+            planned = new(monitor, name, current, spaces.Dedicated[targetIndex]);
 
+        return null;
+    }
+
+    internal string? ApplySpaceSwitch(SpaceSwitch plan)
+    {
+        var (monitor, name, _, target) = plan;
+        var spaces = spacesByMonitor[name];
         const string switchError = "Некоторые окна не приняли команду переключения.";
         // Сначала отправляем запросы на восстановление входящих окон.
-        var restored = target == 0
-            ? RestoreBaseWindows(name, spaces, monitor)
-            : IsTrackedOnMonitor(target, monitor) && TryRestore(target, windows[target]);
-        if (!restored)
+        if (!IsTrackedOnMonitor(target, monitor) || !TryRestore(target, windows[target]))
         {
             return switchError;
         }
@@ -74,24 +84,35 @@ internal sealed partial class WindowSets
             }
         }
 
-        if (target != 0)
+        foreach (var window in spaces.Base)
         {
-            foreach (var window in spaces.Base)
+            if (IsTrackedOnMonitor(window, monitor))
             {
-                if (IsTrackedOnMonitor(window, monitor))
-                {
-                    complete &= TryMinimize(window, windows[window]);
-                }
+                complete &= TryMinimize(window, windows[window]);
             }
+        }
 
-            if (spaces.Base.Count > 0)
-            {
-                baseRecoveryTimer.Start();
-            }
+        if (spaces.Base.Count > 0)
+        {
+            baseRecoveryTimer.Start();
         }
 
         spaces.LastTarget = target;
         return complete ? null : switchError;
+    }
+
+    internal bool IsSpaceSwitchSettled(SpaceSwitch plan)
+    {
+        if (!spacesByMonitor.TryGetValue(plan.Name, out var spaces) || spaces.LastTarget != plan.Target)
+            return false;
+
+        bool IsShown(nint window) => IsTrackedOnMonitor(window, plan.Monitor) &&
+            IsWindowVisible(window) && !IsIconic(window);
+
+        if (spaces.Dedicated.Any(window => window != plan.Target && IsShown(window)))
+            return false;
+
+        return IsShown(plan.Target) && !spaces.Base.Any(IsShown);
     }
 
     private List<SpaceWindow> FindTrackedWindows(nint monitor, string name)
@@ -216,15 +237,14 @@ internal sealed partial class WindowSets
         return 0;
     }
 
-    private bool RestoreBaseWindows(string name, SpaceList spaces, nint monitor)
+    private bool RestoreBaseWindows(string name, SpaceList spaces)
     {
         var complete = true;
         // Каждое восстановленное окно оказывается сверху. Восстанавливаем сначала задние.
         for (var index = spaces.Base.Count - 1; index >= 0; index--)
         {
             var window = spaces.Base[index];
-            if (windows.TryGetValue(window, out var assigned) && BelongsToBase(assigned, name) && GetPropW(window, marker) != 0 &&
-                (monitor == 0 || IsTrackedOnMonitor(window, monitor)))
+            if (windows.TryGetValue(window, out var assigned) && BelongsToBase(assigned, name) && GetPropW(window, marker) != 0)
             {
                 complete &= TryRestore(window, assigned);
             }
@@ -254,7 +274,7 @@ internal sealed partial class WindowSets
                 continue;
             }
 
-            if (RestoreBaseWindows(name, spaces, 0))
+            if (RestoreBaseWindows(name, spaces))
             {
                 spaces.LastTarget = 0;
             }

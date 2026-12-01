@@ -13,7 +13,7 @@ internal static class Program
         var other = Screen.AllScreens.FirstOrDefault(screen => !screen.Primary);
         VerifyForegroundBaseWindow(main, other);
         VerifyBoundaryDoesNotTouchWindows(main);
-        VerifyOrderAndBase(main);
+        VerifySpaceOrder(main);
         VerifyUnmaximizeAndManualMinimize(main);
         if (other is not null)
         {
@@ -40,25 +40,32 @@ internal static class Program
             "Обычное окно находится поверх развёрнутого перед свайпом.");
         using var spaces = CreateTestSpaces();
 
-        Switch(spaces, screen, +1);
+        var point = new Point(screen.Bounds.Left + 30, screen.Bounds.Top + 30);
+        Expect(spaces.PrepareSpaceSwitch(point, +1, out var planned) is null &&
+            planned is { Current: 0 } && planned.Value.Target == dedicated.Handle,
+            "Предпросмотр планирует переход с базового экрана к развёрнутому окну.");
+        Application.DoEvents();
+        Expect(!IsIconic(ordinary.Handle) && !IsIconic(baseWindow.Handle) && !IsIconic(dedicated.Handle),
+            "Предпросмотр не сворачивает и не восстанавливает окна.");
+        Expect(!spaces.IsSpaceSwitchSettled(planned!.Value), "Предпросмотр не означает, что окна уже переключились.");
+        Expect(spaces.ApplySpaceSwitch(planned!.Value) is null, "Окна переключаются после подтверждения.");
         WaitFor(() => IsIconic(ordinary.Handle) && IsIconic(baseWindow.Handle) &&
-            !IsIconic(dedicated.Handle) && IsZoomed(dedicated.Handle),
-            "Переход из базового экрана к развёрнутому окну сворачивает обычное окно.");
+            !IsIconic(dedicated.Handle) && IsZoomed(dedicated.Handle) && spaces.IsSpaceSwitchSettled(planned.Value),
+            "Переход завершён после того, как развёрнутое окно появилось, а обычные окна скрылись.");
         Expect(otherWindow is null || !IsIconic(otherWindow.Handle),
             "Обычное окно другого монитора не сворачивается.");
 
+        Expect(spaces.PrepareSpaceSwitch(point, -1, out var back) is null && back is null,
+            "Даже при наличии обычных окон переход к рабочему столу не планируется.");
         Switch(spaces, screen, -1);
-        WaitFor(() => !IsIconic(ordinary.Handle) && !IsIconic(baseWindow.Handle) && IsIconic(dedicated.Handle),
-            "Обратный свайп возвращает обычное окно и сворачивает развёрнутое.");
-        Expect(IsAbove(ordinary.Handle, baseWindow.Handle), "Обычные окна возвращаются в прежнем порядке.");
-        Expect(IsIconic(manuallyMinimized.Handle), "Окно, свёрнутое вручную, не восстанавливается.");
-
         Switch(spaces, screen, +1);
-        WaitFor(() => IsIconic(ordinary.Handle) && IsIconic(baseWindow.Handle) && !IsIconic(dedicated.Handle),
-            "Повторный свайп показывает развёрнутое пространство.");
+        Expect(IsIconic(ordinary.Handle) && IsIconic(baseWindow.Handle) && !IsIconic(dedicated.Handle),
+            "При одном развёрнутом окне свайпы в обе стороны оставляют его открытым.");
+
         dedicated.Close();
         WaitFor(() => !IsIconic(ordinary.Handle) && !IsIconic(baseWindow.Handle),
             "Когда выбранное развёрнутое окно закрывается, базовый экран восстанавливается сам.");
+        Expect(IsAbove(ordinary.Handle, baseWindow.Handle), "Обычные окна возвращаются в прежнем порядке.");
         Expect(IsIconic(manuallyMinimized.Handle) && (otherWindow is null || !IsIconic(otherWindow.Handle)),
             "Восстановление затрагивает только окна, свёрнутые утилитой на выбранном мониторе.");
         Console.WriteLine("PASS обычное окно остаётся на базовом экране своего монитора");
@@ -66,6 +73,9 @@ internal static class Program
 
     private static void VerifyBoundaryDoesNotTouchWindows(Screen screen)
     {
+        using var manuallyMinimized = Open(screen, "Единственное обычное окно");
+        ShowWindow(manuallyMinimized.Handle, 7); // SW_SHOWMINNOACTIVE
+        WaitFor(() => IsIconic(manuallyMinimized.Handle), "Обычное окно свёрнуто вручную.");
         using var earlier = Open(screen, "Окно за крайним пространством", maximized: true);
         using var later = Open(screen, "Крайнее пространство", fullscreen: true);
         Expect(SetWindowPos(later.Handle, 0, 0, 0, 0, 0, 0x0013), "Крайнее окно находится поверх первого.");
@@ -74,10 +84,19 @@ internal static class Program
         Switch(spaces, screen, +1);
         Expect(!IsIconic(earlier.Handle) && !IsIconic(later.Handle),
             "Свайп за границу списка не меняет состояние окон.");
-        Console.WriteLine("PASS свайп за границу не трогает окна");
+
+        Switch(spaces, screen, -1);
+        WaitFor(() => !IsIconic(earlier.Handle) && IsIconic(later.Handle),
+            "Свайп переключает два развёрнутых окна, когда обычные окна скрыты вручную.");
+        Expect(spaces.PrepareSpaceSwitch(Center(screen), -1, out var planned) is null && planned is null,
+            "Для пустого базового экрана не планируется переход.");
+        Switch(spaces, screen, -1);
+        Expect(!IsIconic(earlier.Handle) && IsIconic(later.Handle) && IsIconic(manuallyMinimized.Handle),
+            "За границей списка текущее окно остаётся видимым, а свёрнутые окна остаются скрытыми.");
+        Console.WriteLine("PASS свайп за границу не трогает окна и пропускает пустой базовый экран");
     }
 
-    private static void VerifyOrderAndBase(Screen screen)
+    private static void VerifySpaceOrder(Screen screen)
     {
         using var ordinary = Open(screen, "Обычное окно");
         using var earlier = Open(screen, "Окно, развёрнутое кнопкой", maximized: true);
@@ -91,28 +110,19 @@ internal static class Program
             IsIconic(later.Handle) && IsIconic(ordinary.Handle),
             "Смахивание вправо из второго полноэкранного пространства показывает только первое.");
         Switch(spaces, screen, -1);
-        WaitFor(() => IsIconic(earlier.Handle) && IsIconic(later.Handle) && !IsIconic(ordinary.Handle),
-            "Смахивание вправо из первого пространства показывает базовый экран с обычным окном.");
-
-        Switch(spaces, screen, -1);
-        Expect(IsIconic(earlier.Handle) && IsIconic(later.Handle),
-            "С базового экрана смахивание вправо не перескакивает в последний слот.");
-        Expect(SetWindowPos(ordinary.Handle, 0, 0, 0, 0, 0, 0x0013), "Обычное окно находится сверху на базовом экране.");
-        Switch(spaces, screen, +1);
-        WaitFor(() => !IsIconic(earlier.Handle) && IsZoomed(earlier.Handle) &&
-            IsIconic(later.Handle) && IsIconic(ordinary.Handle),
-            "Смахивание влево с базового экрана показывает только первое пространство.");
+        Expect(!IsIconic(earlier.Handle) && IsIconic(later.Handle) && IsIconic(ordinary.Handle),
+            "Смахивание вправо из первого пространства оставляет его открытым.");
         Switch(spaces, screen, +1);
         WaitFor(() => IsIconic(earlier.Handle) && !IsIconic(later.Handle),
-            "Следующее смахивание влево показывает второе пространство.");
+            "Смахивание влево из первого пространства показывает второе.");
         Switch(spaces, screen, +1);
         Expect(IsIconic(earlier.Handle) && !IsIconic(later.Handle),
-            "С последнего пространства смахивание влево не перескакивает на базовый экран.");
+            "Смахивание влево из последнего пространства оставляет его открытым.");
 
         later.Close();
         Switch(spaces, screen, +1);
         WaitFor(() => !IsIconic(earlier.Handle), "Закрытое пространство удаляется из списка.");
-        Console.WriteLine("PASS порядок полноэкранных пространств и базовый экран");
+        Console.WriteLine("PASS порядок развёрнутых окон с обычными окнами вне списка");
     }
 
     private static void VerifyUnmaximizeAndManualMinimize(Screen screen)
@@ -144,19 +154,24 @@ internal static class Program
 
     private static void VerifyIndependentDisplays(Screen main, Screen other)
     {
+        using var firstPrevious = Open(main, "Предыдущее окно основного монитора", maximized: true);
+        using var secondPrevious = Open(other, "Предыдущее окно второго монитора", maximized: true);
         using var first = Open(main, "Развёрнутое окно основного монитора", maximized: true);
         using var second = Open(other, "Развёрнутое окно второго монитора", maximized: true);
         using (var spaces = CreateTestSpaces())
         {
             Switch(spaces, main, -1);
-            WaitFor(() => IsIconic(first.Handle), "На основном мониторе показан базовый экран.");
+            WaitFor(() => IsIconic(first.Handle) && !IsIconic(firstPrevious.Handle),
+                "На основном мониторе показано предыдущее развёрнутое окно.");
             Expect(!IsIconic(second.Handle), "Смахивание на основном мониторе не изменяет окно второго.");
 
             Switch(spaces, other, -1);
-            WaitFor(() => IsIconic(second.Handle), "На втором мониторе независимо показан базовый экран.");
+            WaitFor(() => IsIconic(second.Handle) && !IsIconic(secondPrevious.Handle),
+                "На втором мониторе независимо показано предыдущее развёрнутое окно.");
             Switch(spaces, main, +1);
             WaitFor(() => !IsIconic(first.Handle) && IsZoomed(first.Handle), "Первый монитор вернулся к развёрнутому окну.");
-            Expect(IsIconic(second.Handle), "На втором мониторе остаётся базовый экран.");
+            Expect(IsIconic(second.Handle) && !IsIconic(secondPrevious.Handle),
+                "На втором мониторе остаётся выбранное окно.");
         }
 
         WaitFor(() => !IsIconic(second.Handle) && IsZoomed(second.Handle), "Выход восстанавливает развёрнутое окно второго монитора.");

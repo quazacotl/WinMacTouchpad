@@ -12,6 +12,10 @@ internal enum SwipeDirection
     TwoFingerRight
 }
 
+internal enum SpaceSwipePhase { None, Preview, Commit, Cancel }
+
+internal readonly record struct SpaceSwipeUpdate(SpaceSwipePhase Phase, SwipeDirection Direction, double Progress);
+
 internal sealed class SwipeRecognizer
 {
     private const int OverviewFingerCount = 2;
@@ -20,6 +24,8 @@ internal sealed class SwipeRecognizer
     private const double MinimumFingerDistance = 0.025;
     private const double RejectDistance = 0.08;
     private const double AxisRatio = 1.5;
+    private const double PreviewDistance = 0.025;
+    private const double SlideDistance = 0.28;
 
     private readonly TouchContact[] startingPoints = new TouchContact[FourFingerCount];
     private int fingerCount;
@@ -27,9 +33,15 @@ internal sealed class SwipeRecognizer
     private bool twoFingerBlocked;
     private bool trackingDown;
     private bool consumed;
+    private SwipeDirection spaceDirection;
+    private double spaceProgress;
+    private bool spaceThresholdMet;
 
-    internal SwipeDirection Read(ReadOnlySpan<TouchContact> contacts, bool overviewOpen = false)
+    internal SpaceSwipeUpdate Space { get; private set; }
+
+    internal SwipeDirection Read(ReadOnlySpan<TouchContact> contacts, bool overviewOpen = false, bool animateSpaces = true)
     {
+        Space = default;
         Span<TouchContact> fingers = stackalloc TouchContact[FourFingerCount];
         var down = 0;
         var confident = 0;
@@ -45,6 +57,7 @@ internal sealed class SwipeRecognizer
 
         if (down == 0)
         {
+            FinishSpace(commit: !overviewOpen && animateSpaces);
             fingerCount = 0;
             overviewWasOpen = twoFingerBlocked = trackingDown = consumed = false;
             return SwipeDirection.None;
@@ -52,6 +65,16 @@ internal sealed class SwipeRecognizer
 
         if (consumed)
             return SwipeDirection.None;
+
+        if (spaceDirection != SwipeDirection.None && (overviewOpen || !animateSpaces || down < FourFingerCount))
+        {
+            var originalFingers = down == confident;
+            foreach (var finger in fingers[..confident])
+                originalFingers &= FindStartingPoint(finger.Id) >= 0;
+            FinishSpace(commit: !overviewOpen && animateSpaces && originalFingers);
+            consumed = true;
+            return SwipeDirection.None;
+        }
 
         overviewWasOpen |= overviewOpen;
         // Если пальцев было больше двух, частичный отрыв не должен запускать навигацию.
@@ -79,11 +102,8 @@ internal sealed class SwipeRecognizer
         for (var index = 0; index < fingerCount; index++)
         {
             var finger = fingers[index];
-            var startIndex = 0;
-            while (startIndex < fingerCount && startingPoints[startIndex].Id != finger.Id)
-                startIndex++;
-
-            if (startIndex == fingerCount)
+            var startIndex = FindStartingPoint(finger.Id);
+            if (startIndex < 0)
             {
                 Invalidate();
                 return SwipeDirection.None;
@@ -99,12 +119,15 @@ internal sealed class SwipeRecognizer
         var x = sumX / fingerCount;
         var y = sumY / fingerCount;
         var horizontal = Math.Abs(x) >= AxisRatio * Math.Abs(y);
+        if (spaceDirection != SwipeDirection.None && !horizontal && Math.Abs(y) >= RejectDistance)
+            FinishSpace(commit: false);
+
         if (trackingDown || (Math.Abs(y) >= RejectDistance && !horizontal))
         {
             // У Precision Touchpad положительное направление Y идёт от верхнего края вниз.
             if (fingerCount == OverviewFingerCount || y < RejectDistance || y < AxisRatio * Math.Abs(x))
             {
-                Invalidate();
+                consumed = true;
                 return SwipeDirection.None;
             }
 
@@ -112,8 +135,14 @@ internal sealed class SwipeRecognizer
             if (y < SwipeDistance || !AllMoved(offsetsY, 1))
                 return SwipeDirection.None;
 
-            Invalidate();
+            consumed = true;
             return SwipeDirection.Down;
+        }
+
+        if (fingerCount == FourFingerCount && !overviewWasOpen && animateSpaces)
+        {
+            UpdateSpace(x, offsetsX, horizontal);
+            return SwipeDirection.None;
         }
 
         if (Math.Abs(x) < SwipeDistance || !horizontal)
@@ -126,23 +155,64 @@ internal sealed class SwipeRecognizer
         Invalidate();
         if (fingerCount == OverviewFingerCount)
             return sign < 0 ? SwipeDirection.TwoFingerLeft : SwipeDirection.TwoFingerRight;
-
         if (overviewWasOpen)
             return SwipeDirection.None;
-
         return sign < 0 ? SwipeDirection.Left : SwipeDirection.Right;
     }
 
-    private static bool AllMoved(ReadOnlySpan<double> offsets, int sign)
+    private int FindStartingPoint(uint id)
+    {
+        for (var index = 0; index < fingerCount; index++)
+        {
+            if (startingPoints[index].Id == id)
+                return index;
+        }
+        return -1;
+    }
+
+    private static bool AllMoved(ReadOnlySpan<double> offsets, int sign, double minimum = MinimumFingerDistance)
     {
         foreach (var offset in offsets)
         {
-            if (sign * offset < MinimumFingerDistance)
+            if (sign * offset < minimum)
                 return false;
         }
 
         return true;
     }
 
-    internal void Invalidate() => consumed = true;
+    private void UpdateSpace(double x, ReadOnlySpan<double> offsets, bool horizontal)
+    {
+        if (spaceDirection == SwipeDirection.None)
+        {
+            if (!horizontal || Math.Abs(x) < PreviewDistance || !AllMoved(offsets, Math.Sign(x), PreviewDistance / 2))
+                return;
+
+            spaceDirection = x < 0 ? SwipeDirection.Left : SwipeDirection.Right;
+        }
+
+        var sign = spaceDirection == SwipeDirection.Left ? -1 : 1;
+        var distance = sign * x;
+        spaceProgress = Math.Clamp((distance - PreviewDistance) / (SlideDistance - PreviewDistance), 0, 1);
+        spaceThresholdMet = horizontal && distance >= SwipeDistance && AllMoved(offsets, sign);
+        Space = new(SpaceSwipePhase.Preview, spaceDirection, spaceProgress);
+    }
+
+    private void FinishSpace(bool commit)
+    {
+        if (spaceDirection == SwipeDirection.None)
+            return;
+
+        Space = new(commit && spaceThresholdMet ? SpaceSwipePhase.Commit : SpaceSwipePhase.Cancel,
+            spaceDirection, spaceProgress);
+        spaceDirection = SwipeDirection.None;
+        spaceThresholdMet = false;
+    }
+
+    internal void Invalidate()
+    {
+        Space = default;
+        FinishSpace(commit: false);
+        consumed = true;
+    }
 }

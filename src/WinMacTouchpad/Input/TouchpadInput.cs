@@ -12,20 +12,28 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
     private static readonly int PayloadOffset = (int)HeaderSize + Marshal.SizeOf<RawHidHeader>();
 
     private readonly Action<SwipeDirection> onSwipe;
+    private readonly Action<SpaceSwipeUpdate> onSpaceSwipe;
+    internal const int SpaceSwipeTimeout = 1500;
     private readonly Func<bool> isOverviewOpen;
+    private readonly Func<bool> animateSpaces;
     private readonly Dictionary<nint, TouchpadDevice?> devices = [];
     private readonly MouseDrag mouseDrag = new();
     private readonly System.Windows.Forms.Timer dragWatchdog = new() { Interval = 125 };
     private TouchpadDevice? dragDevice;
+    private TouchpadDevice? spaceSwipeDevice;
+    private long lastSpaceFrame;
     private long lastDragFrame;
     private nint buffer;
     private uint capacity;
     private bool disposed;
 
-    internal TouchpadInput(Action<SwipeDirection> onSwipe, Func<bool> isOverviewOpen)
+    internal TouchpadInput(Action<SwipeDirection> onSwipe, Func<bool> isOverviewOpen,
+        Action<SpaceSwipeUpdate> onSpaceSwipe, Func<bool> animateSpaces)
     {
         this.onSwipe = onSwipe;
+        this.onSpaceSwipe = onSpaceSwipe;
         this.isOverviewOpen = isOverviewOpen;
+        this.animateSpaces = animateSpaces;
         dragWatchdog.Tick += (_, _) => CheckDrag();
         CreateHandle(new CreateParams { Caption = "WinMacTouchpad.RawInput", Parent = new nint(-3) });
         if (Register(Handle, RidevInputSink | RidevDevNotify))
@@ -45,11 +53,22 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         List<GestureFrame>? actions = null;
         TouchpadDevice? source = null;
         if (message.Msg == WmInput && !disposed)
+        {
+            ExpireSpaceSwipe();
             actions = ReadReports(message.LParam, out source);
+        }
         else if (message.Msg == WmInputDeviceChange && devices.Remove(message.LParam, out var device))
         {
-            if (device is not null && device == dragDevice)
-                CancelDrag();
+            if (device is not null)
+            {
+                if (device == dragDevice)
+                    CancelDrag();
+                if (device == spaceSwipeDevice)
+                {
+                    spaceSwipeDevice = null;
+                    onSpaceSwipe(new(SpaceSwipePhase.Cancel, SwipeDirection.None, 0));
+                }
+            }
             device?.Dispose();
         }
 
@@ -63,10 +82,41 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
                 if (disposed)
                     break;
                 HandleDrag(source, action.Drag);
+                if (action.Space.Phase != SpaceSwipePhase.None)
+                    HandleSpaceSwipe(source, action.Space);
                 if (action.Swipe != SwipeDirection.None && dragDevice is null)
                     onSwipe(action.Swipe);
             }
         }
+    }
+
+    private void HandleSpaceSwipe(TouchpadDevice source, SpaceSwipeUpdate update)
+    {
+        if (update.Phase == SpaceSwipePhase.Preview)
+        {
+            if (dragDevice is not null)
+                return;
+            spaceSwipeDevice ??= source;
+        }
+
+        if (spaceSwipeDevice != source)
+            return;
+
+        if (update.Phase != SpaceSwipePhase.Preview)
+            spaceSwipeDevice = null;
+        else
+            lastSpaceFrame = Environment.TickCount64;
+        onSpaceSwipe(update);
+    }
+
+    private void ExpireSpaceSwipe()
+    {
+        if (spaceSwipeDevice is null || Environment.TickCount64 - lastSpaceFrame < SpaceSwipeTimeout)
+            return;
+
+        spaceSwipeDevice.DiscardFrame();
+        spaceSwipeDevice = null;
+        onSpaceSwipe(new(SpaceSwipePhase.Cancel, SwipeDirection.None, 0));
     }
 
     private List<GestureFrame>? ReadReports(nint rawInput, out TouchpadDevice? source)
@@ -109,10 +159,11 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         source = device;
         List<GestureFrame>? actions = null;
         var overviewOpen = isOverviewOpen();
+        var animate = animateSpaces();
         var report = buffer + PayloadOffset;
         for (var index = 0; index < payload.ReportCount; index++, report += (int)payload.ReportSize)
         {
-            var action = device.Read(report, payload.ReportSize, overviewOpen);
+            var action = device.Read(report, payload.ReportSize, overviewOpen, animate);
             HasSeenFourContacts |= device.HasSeenFourContacts;
             if (action != default)
                 (actions ??= []).Add(action);
@@ -128,7 +179,7 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
 
         if (update.Phase == DragPhase.Start)
         {
-            if (dragDevice is not null || isOverviewOpen() ||
+            if (dragDevice is not null || spaceSwipeDevice is not null || isOverviewOpen() ||
                 TouchpadStatus.Read() != TouchpadState.Active || !mouseDrag.TryStart())
                 return;
 

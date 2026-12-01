@@ -7,6 +7,8 @@ internal sealed class ExposeThumbnail : IDisposable
     private readonly Size sourceSize;
     private nint thumbnail;
 
+    internal Size SourceSize => sourceSize;
+
     private ExposeThumbnail(nint thumbnail, Size sourceSize)
     {
         this.thumbnail = thumbnail;
@@ -48,6 +50,22 @@ internal sealed class ExposeThumbnail : IDisposable
         }
 
         DwmUpdateThumbnailProperties(thumbnail, in properties);
+    }
+
+    internal bool PlaceClipped(Rectangle area, Rectangle viewport)
+    {
+        const uint destination = 0x01;
+        const uint visibility = 0x08;
+        var visible = Rectangle.Intersect(area, viewport);
+        var properties = new ThumbnailProperties { Flags = visibility, Visible = visible.Width > 0 && visible.Height > 0 };
+        if (properties.Visible)
+        {
+            // DWM обрезает превью по границе окна. Явная обрезка источника может включить невидимую рамку.
+            properties.Flags |= destination;
+            properties.Destination = new Rect(area.Left, area.Top, area.Right, area.Bottom);
+        }
+
+        return DwmUpdateThumbnailProperties(thumbnail, in properties) == 0;
     }
 
     public void Dispose()

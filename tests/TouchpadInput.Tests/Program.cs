@@ -11,6 +11,10 @@ var checks = new (string Name, Action Run)[]
     (nameof(DismissingOverviewDoesNotSwitchSpacesMidSwipe), DismissingOverviewDoesNotSwitchSpacesMidSwipe),
     (nameof(ThreeFingersDragUntilLift), ThreeFingersDragUntilLift),
     (nameof(FourFingerSwipePreemptsDrag), FourFingerSwipePreemptsDrag),
+    (nameof(SpaceSlideWaitsForReleaseAndCanReverse), SpaceSlideWaitsForReleaseAndCanReverse),
+    (nameof(ManualSwipeSwitchesAtThreshold), ManualSwipeSwitchesAtThreshold),
+    (nameof(SpaceSlideRejectsReplacementOnFirstLift), SpaceSlideRejectsReplacementOnFirstLift),
+    (nameof(SpacePreviewCanTurnIntoOverview), SpacePreviewCanTurnIntoOverview),
     (nameof(DragCancellationDoesNotStartASwipe), DragCancellationDoesNotStartASwipe),
     (nameof(DragRejectsOverviewAndUncertainContacts), DragRejectsOverviewAndUncertainContacts),
     (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
@@ -44,13 +48,19 @@ static void SwipeExactlyOnce()
     var swipe = new SwipeRecognizer();
     Equal(SwipeDirection.None, swipe.Read(Contacts(3)), "three-finger approach");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "four-finger start");
-    Equal(SwipeDirection.Left, swipe.Read(Contacts(4, dx: -0.15)), "left");
-    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: -0.3)), "same swipe");
-    Equal(SwipeDirection.None, swipe.Read(Contacts(2)), "some fingers lifted");
+    swipe.Read(Contacts(4, dx: -0.15));
+    Equal(SwipeDirection.Left, swipe.Space.Direction, "left preview");
+    swipe.Read(Contacts(4, dx: -0.3));
+    Equal(SpaceSwipePhase.Preview, swipe.Space.Phase, "same swipe");
+    swipe.Read(Contacts(2));
+    Equal(SpaceSwipePhase.Commit, swipe.Space.Phase, "some fingers lifted");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.25)), "no rearm until all fingers lift");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "no second commit before full lift");
     Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "new start");
-    Equal(SwipeDirection.Right, swipe.Read(Contacts(4, dx: 0.15)), "right");
+    swipe.Read(Contacts(4, dx: 0.15));
+    swipe.Read([]);
+    Equal(SwipeDirection.Right, swipe.Space.Direction, "right commit");
 }
 
 static void SwipeDownExactlyOnce()
@@ -113,9 +123,12 @@ static void DismissingOverviewDoesNotSwitchSpacesMidSwipe()
     swipe.Read(Contacts(4), overviewOpen: true);
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.06), overviewOpen: true), "movement below threshold");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.15)), "overview closed without lifting fingers");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "closing the overview does not cause a preview");
     swipe.Read([]);
     swipe.Read(Contacts(4));
-    Equal(SwipeDirection.Right, swipe.Read(Contacts(4, dx: 0.15)), "new gesture outside the overview");
+    swipe.Read(Contacts(4, dx: 0.15));
+    swipe.Read([]);
+    Equal(SpaceSwipePhase.Commit, swipe.Space.Phase, "new gesture outside the overview");
 }
 
 static void ThreeFingersDragUntilLift()
@@ -144,10 +157,65 @@ static void FourFingerSwipePreemptsDrag()
     gestures.Read(Contacts(3, dx: -0.05), 400);
     Equal(DragPhase.None, gestures.Read(Contacts(4), 500).Drag.Phase, "fourth finger arrives before a drag starts");
     var result = gestures.Read(Contacts(4, dx: -0.15), 700);
-    Equal(SwipeDirection.Left, result.Swipe, "four-finger space switch still works");
+    Equal(SpaceSwipePhase.Preview, result.Space.Phase, "four-finger space swipe still works");
     Equal(DragPhase.None, result.Drag.Phase, "four fingers do not drag");
-    gestures.Read(Contacts(3), 800);
+    Equal(SpaceSwipePhase.Commit, gestures.Read(Contacts(3), 800).Space.Phase, "first lift completes the switch");
     Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.08), 1700).Drag.Phase, "lifting the fourth finger does not start a drag");
+}
+
+static void SpaceSlideWaitsForReleaseAndCanReverse()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(4), 100);
+    var preview = gestures.Read(Contacts(4, dx: 0.06), 250).Space;
+    Equal(SpaceSwipePhase.Preview, preview.Phase, "short horizontal motion shows the neighbor");
+    Equal(SwipeDirection.Right, preview.Direction, "preview follows the physical direction");
+    var longer = gestures.Read(Contacts(4, dx: 0.15), 350);
+    Equal(SpaceSwipePhase.Preview, longer.Space.Phase, "passing the threshold still only previews");
+    Equal(SwipeDirection.None, longer.Swipe, "keep the current space under held fingers");
+    Equal(true, longer.Space.Progress > preview.Progress, "space follows the fingers");
+    var reversed = gestures.Read(Contacts(4, dx: 0.04), 450).Space;
+    Equal(true, reversed.Progress < preview.Progress, "preview follows the return motion");
+    Equal(SpaceSwipePhase.Cancel, gestures.Read([], 500).Space.Phase, "short release cancels even after passing the threshold earlier");
+
+    gestures.Read(Contacts(4), 600);
+    gestures.Read(Contacts(4, dx: -0.13), 700);
+    Equal(SpaceSwipePhase.Cancel, gestures.Invalidate().Space.Phase, "lost input cancels without switching");
+    Equal(SpaceSwipePhase.None, gestures.Read(Contacts(4, dx: -0.17), 750).Space.Phase,
+        "resumed contacts cannot restart the cancelled swipe");
+    Equal(SpaceSwipePhase.None, gestures.Read([], 800).Space.Phase, "cancel occurs once");
+}
+
+static void ManualSwipeSwitchesAtThreshold()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(4), 100, animateSpaces: false);
+    var motion = gestures.Read(Contacts(4, dx: 0.13), 200, animateSpaces: false);
+    Equal(SwipeDirection.Right, motion.Swipe, "manual sets switch before lift");
+    Equal(SpaceSwipePhase.None, motion.Space.Phase, "manual sets do not animate");
+    Equal(default, gestures.Read([], 300, animateSpaces: false), "lifting does not switch again");
+}
+
+static void SpaceSlideRejectsReplacementOnFirstLift()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(4), 100);
+    gestures.Read(Contacts(4, dx: 0.13), 200);
+    var remaining = Contacts(3, dx: 0.13);
+    remaining[2] = remaining[2] with { Id = 81 };
+    Equal(SpaceSwipePhase.Cancel, gestures.Read(remaining, 300).Space.Phase, "a replacement is not a release");
+    Equal(SpaceSwipePhase.None, gestures.Read([], 400).Space.Phase, "the rejected swipe cannot commit later");
+}
+
+static void SpacePreviewCanTurnIntoOverview()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(4), 100);
+    Equal(SpaceSwipePhase.Preview, gestures.Read(Contacts(4, dx: 0.04), 200).Space.Phase,
+        "a slight horizontal movement begins the preview");
+    var down = gestures.Read(Contacts(4, dx: 0.04, dy: 0.13), 300);
+    Equal(SpaceSwipePhase.Cancel, down.Space.Phase, "a downward motion cancels the horizontal preview");
+    Equal(SwipeDirection.Down, down.Swipe, "the downward motion can still open the overview");
 }
 
 static void DragCancellationDoesNotStartASwipe()
@@ -194,6 +262,7 @@ static void RejectVerticalAndDiagonal()
         swipe.Read(Contacts(4));
         Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx, dy)), "up or diagonal");
         Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.3)), "axis already rejected");
+        Equal(SpaceSwipePhase.None, swipe.Space.Phase, "axis rejection prevents preview");
     }
 }
 
@@ -203,6 +272,7 @@ static void RejectFifthFinger()
     swipe.Read(Contacts(4));
     Equal(SwipeDirection.None, swipe.Read(Contacts(5, dx: -0.15)), "five fingers");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: -0.3)), "reducing to four cannot trigger");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "five fingers cannot start a slide");
 }
 
 static void RejectReplacement()
@@ -212,6 +282,7 @@ static void RejectReplacement()
     var replacement = Contacts(4, dx: 0.15);
     replacement[0] = replacement[0] with { Id = 7 };
     Equal(SwipeDirection.None, swipe.Read(replacement), "same count with a replacement contact");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "replacement cannot start a slide");
 }
 
 static void IgnoreUncertainContact()
@@ -223,6 +294,7 @@ static void IgnoreUncertainContact()
     contacts = Contacts(4, dx: 0.15);
     contacts[0] = contacts[0] with { IsConfident = false };
     Equal(SwipeDirection.None, swipe.Read(contacts), "three fingers and a palm");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "uncertain contact prevents preview");
 }
 
 static void JoinHybridParts()
@@ -289,8 +361,10 @@ static void SeparateDevices()
     var right = new SwipeRecognizer();
     left.Read(Contacts(4));
     Equal(SwipeDirection.None, right.Read(Contacts(4, dx: 0.24)), "second device starts its own track");
-    Equal(SwipeDirection.Left, left.Read(Contacts(4, dx: -0.15)), "first device still tracks");
-    Equal(SwipeDirection.Right, right.Read(Contacts(4, dx: 0.39)), "second device tracks its own direction");
+    left.Read(Contacts(4, dx: -0.15));
+    right.Read(Contacts(4, dx: 0.39));
+    Equal(SwipeDirection.Left, left.Space.Direction, "first device still tracks");
+    Equal(SwipeDirection.Right, right.Space.Direction, "second device tracks its own direction");
 }
 
 static TouchContact[] Contacts(int count, double dx = 0, double dy = 0) =>

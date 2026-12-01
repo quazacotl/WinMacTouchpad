@@ -66,7 +66,7 @@ internal sealed class TouchpadDevice : IDisposable
         }
     }
 
-    internal GestureFrame Read(nint report, uint length, bool overviewOpen)
+    internal GestureFrame Read(nint report, uint length, bool overviewOpen, bool animateSpaces)
     {
         if (length != reportByteLength)
             return DiscardFrame();
@@ -128,8 +128,8 @@ internal sealed class TouchpadDevice : IDisposable
             HasSeenFourContacts = down == 4;
         }
 
-        var gesture = gestures.Read(frames.Contacts, unchecked((ushort)scanTime), overviewOpen);
-        return interruption.Drag.Phase == DragPhase.End ? interruption : gesture;
+        var gesture = gestures.Read(frames.Contacts, unchecked((ushort)scanTime), overviewOpen, animateSpaces);
+        return interruption != default ? interruption : gesture;
     }
 
     internal GestureFrame DiscardFrame()

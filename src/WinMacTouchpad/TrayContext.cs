@@ -3,7 +3,7 @@ using WinMacTouchpad.Input;
 
 namespace WinMacTouchpad;
 
-internal sealed class TrayContext : ApplicationContext
+internal sealed partial class TrayContext : ApplicationContext
 {
     private readonly WindowSets _windows = new();
     private readonly GlobalHotkeys _hotkeys = new();
@@ -24,11 +24,11 @@ internal sealed class TrayContext : ApplicationContext
             _hotkeyStatus,
             new ToolStripSeparator(),
             _manualMode,
-            new ToolStripMenuItem("Восстановить окна", null, (_, _) => Report(_windows.RestoreAll())),
+            new ToolStripMenuItem("Восстановить окна", null, (_, _) => RestoreFromMenu()),
             new ToolStripMenuItem("Выйти", null, (_, _) => ExitThread()),
         ]);
         _menu.Opening += (_, _) => _inputStatus.Text = DescribeInput();
-        _manualMode.CheckedChanged += (_, _) => Report(_windows.RestoreAll());
+        _manualMode.CheckedChanged += (_, _) => RestoreFromMenu();
         _icon = new NotifyIcon
         {
             Text = "WinMacTouchpad",
@@ -38,7 +38,8 @@ internal sealed class TrayContext : ApplicationContext
 
         try
         {
-            _touchpad = new TouchpadInput(HandleSwipe, () => _exposePicker is not null);
+            _touchpad = new TouchpadInput(HandleSwipe, () => _exposePicker is not null, HandleSpaceSwipe,
+                () => !_manualMode.Checked);
         }
         catch (Win32Exception error)
         {
@@ -97,10 +98,10 @@ internal sealed class TrayContext : ApplicationContext
     {
         switch (direction)
         {
-            case SwipeDirection.Left when _exposePicker is null:
+            case SwipeDirection.Left when _manualMode.Checked && _exposePicker is null:
                 Switch(1);
                 break;
-            case SwipeDirection.Right when _exposePicker is null:
+            case SwipeDirection.Right when _manualMode.Checked && _exposePicker is null:
                 Switch(-1);
                 break;
             case SwipeDirection.TwoFingerLeft:
@@ -120,6 +121,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (TouchpadStatus.Read() == TouchpadState.Active)
         {
+            DismissSpacePreview();
             _touchpad?.CancelDrag();
             _exposePicker?.Close();
             Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
@@ -146,6 +148,7 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
 
+        DismissSpacePreview();
         _touchpad?.CancelDrag();
         var dpi = WindowSetsNative.GetDpiForWindow(foreground);
         var picker = new ExposePicker(windows, Screen.FromHandle(foreground).WorkingArea, dpi == 0 ? 96 : (int)dpi, window =>
@@ -197,8 +200,15 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    private void RestoreFromMenu()
+    {
+        DisposeSpacePreviews();
+        Report(_windows.RestoreAll());
+    }
+
     protected override void ExitThreadCore()
     {
+        DismissSpacePreview();
         _touchpad?.CancelDrag();
         RestoreOnExit();
         base.ExitThreadCore();
@@ -208,6 +218,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            DisposeSpacePreviews();
             _touchpad?.Dispose();
             _exposePicker?.Close();
             RestoreOnExit();
