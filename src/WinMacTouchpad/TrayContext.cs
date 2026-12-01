@@ -147,11 +147,15 @@ internal sealed class TrayContext : ApplicationContext
             }
         });
         _exposePicker = picker;
-        picker.FormClosed += (_, _) => _exposePicker = null;
-        picker.Show();
-        if (!picker.IsDisposed)
+        picker.FormClosed += (_, _) =>
         {
-            picker.Activate();
+            _hotkeys.CancelForegroundInput();
+            _exposePicker = null;
+        };
+        picker.Show();
+        if (!picker.IsDisposed && !picker.TryTakeKeyboardFocus())
+        {
+            _hotkeys.RequestForegroundInput(foreground, () => picker.TryTakeKeyboardFocus());
         }
     }
 

@@ -153,10 +153,6 @@ internal static class ExposeWindows
     [DllImport("user32.dll")]
     private static extern nint GetLastActivePopup(nint window);
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(nint window);
-
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute", ExactSpelling = true)]
     private static extern int GetCloaked(nint window, int attribute, out uint value, int size);
 }

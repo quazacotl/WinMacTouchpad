@@ -141,8 +141,43 @@ internal sealed class ExposePicker : Form
             item.Thumbnail = ExposeThumbnail.TryCreate(Handle, item.Window.Handle);
         }
 
-        items[0].Button.Focus();
         PositionThumbnails();
+    }
+
+    internal bool TryTakeKeyboardFocus()
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return false;
+        }
+
+        var handle = Handle;
+        if (WindowSetsNative.GetForegroundWindow() != handle)
+        {
+            WindowSetsNative.SetForegroundWindow(handle);
+        }
+
+        if (WindowSetsNative.GetForegroundWindow() != handle)
+        {
+            return false;
+        }
+
+        FocusInitialTile();
+        return true;
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        FocusInitialTile();
+    }
+
+    private void FocusInitialTile()
+    {
+        if (!items.Any(item => item.Button.Focused))
+        {
+            items[0].Button.Focus();
+        }
     }
 
     private void PositionThumbnails()
