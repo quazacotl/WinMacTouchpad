@@ -69,6 +69,9 @@ internal static class WindowSetsNative
     internal static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    internal static extern uint GetDpiForWindow(nint window);
+
+    [DllImport("user32.dll")]
     internal static extern nint GetAncestor(nint window, uint flags);
 
     [DllImport("user32.dll")]

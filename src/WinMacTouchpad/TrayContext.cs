@@ -138,7 +138,8 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
 
-        var picker = new ExposePicker(windows, Screen.FromHandle(foreground).WorkingArea, window =>
+        var dpi = WindowSetsNative.GetDpiForWindow(foreground);
+        var picker = new ExposePicker(windows, Screen.FromHandle(foreground).WorkingArea, dpi == 0 ? 96 : (int)dpi, window =>
         {
             if (!_windows.IsOnCurrentDesktop(window.Handle) || !ExposeWindows.TryActivate(window))
             {
