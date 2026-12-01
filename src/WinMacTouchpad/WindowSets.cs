@@ -11,12 +11,13 @@ internal sealed partial class WindowSets : IDisposable
     private readonly string marker = $"WinMacTouchpad.{Guid.NewGuid():N}";
     private readonly IVirtualDesktopManager? desktops = CreateDesktopManager();
     private readonly WinEventProcedure onWindowChange;
-    private readonly Func<nint, IReadOnlyList<nint>> findSpaceWindows;
+    private readonly Func<nint, IReadOnlyList<SpaceWindow>> findSpaceWindows;
     private nint windowHook;
 
-    internal WindowSets(Func<nint, IReadOnlyList<nint>>? findSpaceWindows = null)
+    internal WindowSets(Func<nint, IReadOnlyList<SpaceWindow>>? findSpaceWindows = null)
     {
         this.findSpaceWindows = findSpaceWindows ?? SpaceWindows.Find;
+        baseRecoveryTimer.Tick += (_, _) => RecoverBaseWindows();
         onWindowChange = ObserveMinimizeChange;
         windowHook = SetWinEventHook(MinimizeStart, MinimizeEnd, 0, onWindowChange, 0, 0, 0);
     }
@@ -128,6 +129,8 @@ internal sealed partial class WindowSets : IDisposable
 
     internal string RestoreAll()
     {
+        baseRecoveryTimer.Stop();
+        spacesByMonitor.Clear();
         PruneClosedWindows();
         var restored = 0;
         var failures = 0;
@@ -156,6 +159,7 @@ internal sealed partial class WindowSets : IDisposable
     public void Dispose()
     {
         RestoreAll();
+        baseRecoveryTimer.Dispose();
         if (windowHook != 0)
         {
             UnhookWinEvent(windowHook);
@@ -270,7 +274,8 @@ internal sealed partial class WindowSets : IDisposable
     {
         internal readonly Queue<VisibilityRequest> Pending = new();
         internal int? SetIndex;
-        internal bool WasInSpace;
+        internal string? SpaceMonitor;
+        internal bool IsDedicated;
         internal bool RequestedMinimized;
         internal bool OwnsMinimization;
     }
