@@ -2,7 +2,7 @@ using static WinMacTouchpad.WindowSetsNative;
 
 namespace WinMacTouchpad;
 
-internal sealed class WindowSets : IDisposable
+internal sealed partial class WindowSets : IDisposable
 {
     private const uint VisibilityRequestTimeoutMs = 5000;
 
@@ -76,8 +76,15 @@ internal sealed class WindowSets : IDisposable
         return true;
     }
 
-    internal string? SwitchAtCursor(int direction) =>
-        GetCursorPos(out var point) ? SwitchAtPoint(point, direction) : "Не удалось определить положение курсора.";
+    internal string? SwitchAtCursor(int direction, bool automatic)
+    {
+        if (!GetCursorPos(out var point))
+        {
+            return "Не удалось определить положение курсора.";
+        }
+
+        return automatic ? SwitchFullscreenAtPoint(point, direction) : SwitchAtPoint(point, direction);
+    }
 
     internal string? SwitchAtPoint(Point point, int direction)
     {
@@ -99,7 +106,7 @@ internal sealed class WindowSets : IDisposable
         var failures = 0;
         foreach (var (window, assigned) in windows)
         {
-            if (!IsOnCurrentDesktop(window) || MonitorName(MonitorFromWindow(window, 0)) != monitor ||
+            if (assigned.SetIndex is null || !IsOnCurrentDesktop(window) || MonitorName(MonitorFromWindow(window, 0)) != monitor ||
                 GetPropW(window, marker) == 0)
             {
                 continue;
@@ -260,7 +267,8 @@ internal sealed class WindowSets : IDisposable
     private sealed class AssignedWindow
     {
         internal readonly Queue<VisibilityRequest> Pending = new();
-        internal int SetIndex;
+        internal int? SetIndex;
+        internal bool WasFullscreen;
         internal bool RequestedMinimized;
         internal bool OwnsMinimization;
     }

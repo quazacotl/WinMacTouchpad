@@ -10,6 +10,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _inputStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _hotkeyStatus = new() { Enabled = false };
+    private readonly ToolStripMenuItem _manualMode = new("Ручные наборы") { CheckOnClick = true };
     private readonly NotifyIcon _icon;
     private readonly TouchpadInput? _touchpad;
     private readonly int _inputError;
@@ -21,10 +22,12 @@ internal sealed class TrayContext : ApplicationContext
             _inputStatus,
             _hotkeyStatus,
             new ToolStripSeparator(),
+            _manualMode,
             new ToolStripMenuItem("Восстановить окна", null, (_, _) => Report(_windows.RestoreAll())),
             new ToolStripMenuItem("Выйти", null, (_, _) => ExitThread()),
         ]);
         _menu.Opening += (_, _) => _inputStatus.Text = DescribeInput();
+        _manualMode.CheckedChanged += (_, _) => Report(_windows.RestoreAll());
         _icon = new NotifyIcon
         {
             Text = "WinMacTouchpad",
@@ -42,8 +45,8 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         var unavailable = new List<string>();
-        Register(Keys.D1, "1", () => Report(_windows.AssignForeground(0)));
-        Register(Keys.D2, "2", () => Report(_windows.AssignForeground(1)));
+        Register(Keys.D1, "1", () => AssignToManualSet(0));
+        Register(Keys.D2, "2", () => AssignToManualSet(1));
         Register(Keys.Left, "←", () => Switch(1));
         Register(Keys.Right, "→", () => Switch(-1));
         _hotkeyStatus.Text = unavailable.Count == 0
@@ -77,7 +80,14 @@ internal sealed class TrayContext : ApplicationContext
             : "Тачпад: ждём данные";
     }
 
-    private void Switch(int direction) => Report(_windows.SwitchAtCursor(direction));
+    private void Switch(int direction) => Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
+
+    private void AssignToManualSet(int setIndex)
+    {
+        Report(_manualMode.Checked
+            ? _windows.AssignForeground(setIndex)
+            : "Для назначения окон включи «Ручные наборы» в меню трея.");
+    }
 
     private void Report(string? message)
     {

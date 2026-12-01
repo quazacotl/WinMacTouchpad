@@ -54,6 +54,21 @@ internal static class WindowSetsNative
         internal int Bottom;
     }
 
+    internal static bool RaiseWithoutActivation(nint window)
+    {
+        const nint top = 0;
+        const uint asyncPosition = 0x4000;
+        const uint keepOwnerOrder = 0x0200;
+        const uint noActivate = 0x0010;
+        const uint noMove = 0x0002;
+        const uint noSize = 0x0001;
+        return SetWindowPos(window, top, 0, 0, 0, 0, asyncPosition | keepOwnerOrder | noActivate | noMove | noSize);
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
     [ComImport]
     [Guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

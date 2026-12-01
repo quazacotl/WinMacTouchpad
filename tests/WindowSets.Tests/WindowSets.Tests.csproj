@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WinMacTouchpad/WindowSets*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../src/WinMacTouchpad/Fullscreen*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
