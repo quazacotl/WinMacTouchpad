@@ -9,6 +9,10 @@ var checks = new (string Name, Action Run)[]
     (nameof(OverviewRejectsVerticalScroll), OverviewRejectsVerticalScroll),
     (nameof(OverviewSeparatesTwoAndFourFingers), OverviewSeparatesTwoAndFourFingers),
     (nameof(DismissingOverviewDoesNotSwitchSpacesMidSwipe), DismissingOverviewDoesNotSwitchSpacesMidSwipe),
+    (nameof(ThreeFingersDragUntilLift), ThreeFingersDragUntilLift),
+    (nameof(FourFingerSwipePreemptsDrag), FourFingerSwipePreemptsDrag),
+    (nameof(DragCancellationDoesNotStartASwipe), DragCancellationDoesNotStartASwipe),
+    (nameof(DragRejectsOverviewAndUncertainContacts), DragRejectsOverviewAndUncertainContacts),
     (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
     (nameof(RejectFifthFinger), RejectFifthFinger),
     (nameof(RejectReplacement), RejectReplacement),
@@ -112,6 +116,74 @@ static void DismissingOverviewDoesNotSwitchSpacesMidSwipe()
     swipe.Read([]);
     swipe.Read(Contacts(4));
     Equal(SwipeDirection.Right, swipe.Read(Contacts(4, dx: 0.15)), "new gesture outside the overview");
+}
+
+static void ThreeFingersDragUntilLift()
+{
+    var gestures = new TouchpadGestures();
+    Equal(DragPhase.None, gestures.Read(Contacts(3), 65000).Drag.Phase, "touchdown does not click");
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.02), 65400).Drag.Phase, "give the fourth finger time to land");
+    Equal(DragPhase.None, gestures.Read(Contacts(3), 200).Drag.Phase, "stationary fingers do not click after scan counter wraps");
+    var start = gestures.Read(Contacts(3, dx: 0.04, dy: -0.02).Reverse().ToArray(), 350).Drag;
+    Equal(new DragUpdate(DragPhase.Start, 0.04, -0.02), Rounded(start), "start at the original pointer and move with the fingers");
+    var move = gestures.Read(Contacts(3, dx: 0.06, dy: -0.03), 450).Drag;
+    Equal(new DragUpdate(DragPhase.Move, 0.02, -0.01), Rounded(move), "next movement is relative to the previous frame");
+    Equal(DragPhase.End, gestures.Read(Contacts(2), 550).Drag.Phase, "first lift drops");
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.10), 1500).Drag.Phase, "cannot start again until all fingers lift");
+    gestures.Read([], 1600);
+    gestures.Read(Contacts(3), 1700);
+    Equal(DragPhase.Start, gestures.Read(Contacts(3, dy: 0.05), 2500).Drag.Phase, "a new drag can start");
+
+    static DragUpdate Rounded(DragUpdate update) => new(update.Phase, Math.Round(update.Dx, 5), Math.Round(update.Dy, 5));
+}
+
+static void FourFingerSwipePreemptsDrag()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(3), 100);
+    gestures.Read(Contacts(3, dx: -0.05), 400);
+    Equal(DragPhase.None, gestures.Read(Contacts(4), 500).Drag.Phase, "fourth finger arrives before a drag starts");
+    var result = gestures.Read(Contacts(4, dx: -0.15), 700);
+    Equal(SwipeDirection.Left, result.Swipe, "four-finger space switch still works");
+    Equal(DragPhase.None, result.Drag.Phase, "four fingers do not drag");
+    gestures.Read(Contacts(3), 800);
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.08), 1700).Drag.Phase, "lifting the fourth finger does not start a drag");
+}
+
+static void DragCancellationDoesNotStartASwipe()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(3), 100);
+    Equal(DragPhase.Start, gestures.Read(Contacts(3, dx: 0.05), 900).Drag.Phase, "start drag");
+    Equal(DragPhase.End, gestures.Read(Contacts(4), 1000).Drag.Phase, "fourth finger ends a running drag");
+    Equal(SwipeDirection.None, gestures.Read(Contacts(4, dx: 0.15), 1100).Swipe, "running drag cannot turn into a swipe");
+    gestures.Read([], 1200);
+    gestures.Read(Contacts(3), 1300);
+    Equal(DragPhase.Start, gestures.Read(Contacts(3, dx: 0.05), 2100).Drag.Phase, "next drag starts");
+    Equal(DragPhase.End, gestures.Invalidate().Drag.Phase, "lost input releases the drag");
+    Equal(DragPhase.None, gestures.Invalidate().Drag.Phase, "release occurs once");
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.10), 3000).Drag.Phase, "lost input requires a full lift");
+}
+
+static void DragRejectsOverviewAndUncertainContacts()
+{
+    var gestures = new TouchpadGestures();
+    gestures.Read(Contacts(3), 100, overviewOpen: true);
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.07), 900).Drag.Phase, "closing the overview does not turn a touch into a drag");
+    gestures.Read([], 1000);
+    var palm = Contacts(3);
+    palm[0] = palm[0] with { IsConfident = false };
+    gestures.Read(palm, 1100);
+    Equal(DragPhase.None, gestures.Read(Contacts(3, dx: 0.07), 2000).Drag.Phase, "uncertain touches cannot become a drag in the same contact sequence");
+    gestures.Read([], 2100);
+    gestures.Read(Contacts(3), 2200);
+    var oneFingerMoved = Contacts(3);
+    oneFingerMoved[0] = oneFingerMoved[0] with { X = 0.6 };
+    Equal(DragPhase.None, gestures.Read(oneFingerMoved, 3000).Drag.Phase, "moving one finger does not start a drag");
+    gestures.Read(Contacts(3, dx: 0.05), 3100);
+    var replacement = Contacts(3, dx: 0.07);
+    replacement[0] = replacement[0] with { Id = 7 };
+    Equal(DragPhase.End, gestures.Read(replacement, 3200).Drag.Phase, "a replaced finger ends a running drag");
 }
 
 static void RejectVerticalAndDiagonal()

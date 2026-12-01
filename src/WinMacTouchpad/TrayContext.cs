@@ -120,6 +120,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (TouchpadStatus.Read() == TouchpadState.Active)
         {
+            _touchpad?.CancelDrag();
             _exposePicker?.Close();
             Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
         }
@@ -145,6 +146,7 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
 
+        _touchpad?.CancelDrag();
         var dpi = WindowSetsNative.GetDpiForWindow(foreground);
         var picker = new ExposePicker(windows, Screen.FromHandle(foreground).WorkingArea, dpi == 0 ? 96 : (int)dpi, window =>
         {
@@ -197,6 +199,7 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _touchpad?.CancelDrag();
         RestoreOnExit();
         base.ExitThreadCore();
     }
@@ -205,9 +208,9 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _touchpad?.Dispose();
             _exposePicker?.Close();
             RestoreOnExit();
-            _touchpad?.Dispose();
             _hotkeys.Dispose();
             _windows.Dispose();
             _icon.Dispose();

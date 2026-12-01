@@ -17,7 +17,7 @@ internal sealed class TouchpadDevice : IDisposable
     private readonly ushort reportByteLength;
     private readonly ushort[] buttons;
     private readonly TouchFrameAssembler frames = new();
-    private readonly SwipeRecognizer swipe = new();
+    private readonly TouchpadGestures gestures = new();
     private nint preparsedData;
 
     private TouchpadDevice(nint preparsed, HidCaps capabilities, Dictionary<byte, ContactSlot[]> slots, int buttonCapacity)
@@ -66,23 +66,17 @@ internal sealed class TouchpadDevice : IDisposable
         }
     }
 
-    internal SwipeDirection Read(nint report, uint length, bool overviewOpen)
+    internal GestureFrame Read(nint report, uint length, bool overviewOpen)
     {
         if (length != reportByteLength)
-        {
-            Invalidate();
-            return SwipeDirection.None;
-        }
+            return DiscardFrame();
 
         if (!reportSlots.TryGetValue(Marshal.ReadByte(report), out var slots))
-            return SwipeDirection.None;
+            return default;
 
         if (!TryReadValue(Digitizers, 0, ContactCount, report, out var count) ||
             !TryReadValue(Digitizers, 0, ScanTime, report, out var scanTime))
-        {
-            Invalidate();
-            return SwipeDirection.None;
-        }
+            return DiscardFrame();
 
         Span<TouchContact> contacts = stackalloc TouchContact[TouchFrameAssembler.MaximumContacts];
         // Padding after the last contact of a parallel or hybrid report is undefined.
@@ -95,10 +89,7 @@ internal sealed class TouchpadDevice : IDisposable
             if (HidP_GetUsages(InputReport, Digitizers, slot.Collection, buttons, ref buttonCount,
                     preparsedData, report, reportByteLength) != HidSuccess ||
                 !TryReadValue(Digitizers, slot.Collection, ContactId, report, out var id))
-            {
-                Invalidate();
-                return SwipeDirection.None;
-            }
+                return DiscardFrame();
 
             var activeButtons = buttons.AsSpan(0, (int)buttonCount);
             var down = activeButtons.Contains(Tip);
@@ -113,20 +104,17 @@ internal sealed class TouchpadDevice : IDisposable
                 !TryReadValue(GenericDesktop, slot.Collection, Y, report, out var y) ||
                 !slot.Horizontal.TryNormalize(x, out var normalizedX) ||
                 !slot.Vertical.TryNormalize(y, out var normalizedY))
-            {
-                Invalidate();
-                return SwipeDirection.None;
-            }
+                return DiscardFrame();
 
             contacts[index] = new(id, normalizedX, normalizedY, down, confident);
         }
 
         var status = frames.Read(count, scanTime, contacts[..slotCount]);
-        if (status is FrameResult.Invalid or FrameResult.InterruptedAndComplete)
-            swipe.Invalidate();
+        var interruption = status is FrameResult.Invalid or FrameResult.InterruptedAndComplete
+            ? gestures.Invalidate() : default;
 
         if (status is FrameResult.Invalid or FrameResult.Pending)
-            return SwipeDirection.None;
+            return interruption;
 
         if (!HasSeenFourContacts)
         {
@@ -140,13 +128,14 @@ internal sealed class TouchpadDevice : IDisposable
             HasSeenFourContacts = down == 4;
         }
 
-        return swipe.Read(frames.Contacts, overviewOpen);
+        var gesture = gestures.Read(frames.Contacts, unchecked((ushort)scanTime), overviewOpen);
+        return interruption.Drag.Phase == DragPhase.End ? interruption : gesture;
     }
 
-    private void Invalidate()
+    internal GestureFrame DiscardFrame()
     {
         frames.Discard();
-        swipe.Invalidate();
+        return gestures.Invalidate();
     }
 
     private bool TryReadValue(ushort page, ushort collection, ushort usage, nint report, out uint value) =>

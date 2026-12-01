@@ -6,6 +6,7 @@ namespace WinMacTouchpad.Input;
 
 internal sealed class TouchpadInput : NativeWindow, IDisposable
 {
+    private const int DragTimeout = 1500;
     private static readonly uint HeaderSize = (uint)Marshal.SizeOf<RawInputHeader>();
     private static readonly uint DeviceSize = (uint)Marshal.SizeOf<RawInputDevice>();
     private static readonly int PayloadOffset = (int)HeaderSize + Marshal.SizeOf<RawHidHeader>();
@@ -13,6 +14,10 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
     private readonly Action<SwipeDirection> onSwipe;
     private readonly Func<bool> isOverviewOpen;
     private readonly Dictionary<nint, TouchpadDevice?> devices = [];
+    private readonly MouseDrag mouseDrag = new();
+    private readonly System.Windows.Forms.Timer dragWatchdog = new() { Interval = 125 };
+    private TouchpadDevice? dragDevice;
+    private long lastDragFrame;
     private nint buffer;
     private uint capacity;
     private bool disposed;
@@ -21,12 +26,14 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
     {
         this.onSwipe = onSwipe;
         this.isOverviewOpen = isOverviewOpen;
+        dragWatchdog.Tick += (_, _) => CheckDrag();
         CreateHandle(new CreateParams { Caption = "WinMacTouchpad.RawInput", Parent = new nint(-3) });
         if (Register(Handle, RidevInputSink | RidevDevNotify))
             return;
 
         var error = Marshal.GetLastWin32Error();
         DestroyHandle();
+        dragWatchdog.Dispose();
         throw new Win32Exception(error, "Не удалось зарегистрировать фоновый ввод тачпада.");
     }
 
@@ -35,28 +42,36 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message message)
     {
-        List<SwipeDirection>? actions = null;
+        List<GestureFrame>? actions = null;
+        TouchpadDevice? source = null;
         if (message.Msg == WmInput && !disposed)
-            actions = ReadReports(message.LParam);
+            actions = ReadReports(message.LParam, out source);
         else if (message.Msg == WmInputDeviceChange && devices.Remove(message.LParam, out var device))
+        {
+            if (device is not null && device == dragDevice)
+                CancelDrag();
             device?.Dispose();
+        }
 
         // DefWindowProc frees the original WM_INPUT message data for foreground input.
         base.WndProc(ref message);
 
-        if (actions is not null)
+        if (source is not null && actions is not null)
         {
-            foreach (var direction in actions)
+            foreach (var action in actions)
             {
                 if (disposed)
                     break;
-                onSwipe(direction);
+                HandleDrag(source, action.Drag);
+                if (action.Swipe != SwipeDirection.None && dragDevice is null)
+                    onSwipe(action.Swipe);
             }
         }
     }
 
-    private List<SwipeDirection>? ReadReports(nint rawInput)
+    private List<GestureFrame>? ReadReports(nint rawInput, out TouchpadDevice? source)
     {
+        source = null;
         uint size = 0;
         if (GetRawInputData(rawInput, RidInput, 0, ref size, HeaderSize) != 0 ||
             size < PayloadOffset || size > 1_048_576)
@@ -91,18 +106,70 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         if (device is null)
             return null;
 
-        List<SwipeDirection>? actions = null;
+        source = device;
+        List<GestureFrame>? actions = null;
         var overviewOpen = isOverviewOpen();
         var report = buffer + PayloadOffset;
         for (var index = 0; index < payload.ReportCount; index++, report += (int)payload.ReportSize)
         {
-            var direction = device.Read(report, payload.ReportSize, overviewOpen);
+            var action = device.Read(report, payload.ReportSize, overviewOpen);
             HasSeenFourContacts |= device.HasSeenFourContacts;
-            if (direction != SwipeDirection.None)
-                (actions ??= []).Add(direction);
+            if (action != default)
+                (actions ??= []).Add(action);
         }
 
         return actions;
+    }
+
+    private void HandleDrag(TouchpadDevice source, DragUpdate update)
+    {
+        if (update.Phase == DragPhase.None)
+            return;
+
+        if (update.Phase == DragPhase.Start)
+        {
+            if (dragDevice is not null || isOverviewOpen() ||
+                TouchpadStatus.Read() != TouchpadState.Active || !mouseDrag.TryStart())
+                return;
+
+            dragDevice = source;
+            dragWatchdog.Start();
+        }
+
+        if (dragDevice != source)
+            return;
+
+        if (update.Phase == DragPhase.End)
+        {
+            ReleaseDrag();
+            return;
+        }
+
+        lastDragFrame = Environment.TickCount64;
+        if (!mouseDrag.TryMove(update.Dx, update.Dy))
+            CancelDrag();
+    }
+
+    private void CheckDrag()
+    {
+        if (dragDevice is null)
+            ReleaseDrag();
+        else if (Environment.TickCount64 - lastDragFrame >= DragTimeout ||
+                 isOverviewOpen() || TouchpadStatus.Read() != TouchpadState.Active)
+            CancelDrag();
+    }
+
+    internal void CancelDrag()
+    {
+        dragDevice?.DiscardFrame();
+        ReleaseDrag();
+    }
+
+    private void ReleaseDrag()
+    {
+        dragDevice = null;
+        if (mouseDrag.TryRelease())
+            dragWatchdog.Stop();
     }
 
     private static bool Register(nint target, uint flags)
@@ -124,6 +191,8 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
             return;
 
         disposed = true;
+        CancelDrag();
+        dragWatchdog.Dispose();
         Register(0, RidevRemove);
         DestroyHandle();
         foreach (var device in devices.Values)
