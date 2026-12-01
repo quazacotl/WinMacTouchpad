@@ -133,7 +133,7 @@ internal sealed class TrayContext : ApplicationContext
 
         var foreground = WindowSetsNative.GetForegroundWindow();
         var windows = ExposeWindows.FindFor(foreground, _windows.IsOnCurrentDesktop);
-        if (windows.Count == 0)
+        if (windows.Count < 2)
         {
             return;
         }
