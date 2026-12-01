@@ -66,22 +66,22 @@ internal sealed class TouchpadDevice : IDisposable
         }
     }
 
-    internal int Read(nint report, uint length)
+    internal SwipeDirection Read(nint report, uint length)
     {
         if (length != reportByteLength)
         {
             Invalidate();
-            return 0;
+            return SwipeDirection.None;
         }
 
         if (!reportSlots.TryGetValue(Marshal.ReadByte(report), out var slots))
-            return 0;
+            return SwipeDirection.None;
 
         if (!TryReadValue(Digitizers, 0, ContactCount, report, out var count) ||
             !TryReadValue(Digitizers, 0, ScanTime, report, out var scanTime))
         {
             Invalidate();
-            return 0;
+            return SwipeDirection.None;
         }
 
         Span<TouchContact> contacts = stackalloc TouchContact[TouchFrameAssembler.MaximumContacts];
@@ -97,7 +97,7 @@ internal sealed class TouchpadDevice : IDisposable
                 !TryReadValue(Digitizers, slot.Collection, ContactId, report, out var id))
             {
                 Invalidate();
-                return 0;
+                return SwipeDirection.None;
             }
 
             var activeButtons = buttons.AsSpan(0, (int)buttonCount);
@@ -115,7 +115,7 @@ internal sealed class TouchpadDevice : IDisposable
                 !slot.Vertical.TryNormalize(y, out var normalizedY))
             {
                 Invalidate();
-                return 0;
+                return SwipeDirection.None;
             }
 
             contacts[index] = new(id, normalizedX, normalizedY, down, confident);
@@ -126,7 +126,7 @@ internal sealed class TouchpadDevice : IDisposable
             swipe.Invalidate();
 
         if (status is FrameResult.Invalid or FrameResult.Pending)
-            return 0;
+            return SwipeDirection.None;
 
         if (!HasSeenFourContacts)
         {

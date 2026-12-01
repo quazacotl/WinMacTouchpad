@@ -10,13 +10,13 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
     private static readonly uint DeviceSize = (uint)Marshal.SizeOf<RawInputDevice>();
     private static readonly int PayloadOffset = (int)HeaderSize + Marshal.SizeOf<RawHidHeader>();
 
-    private readonly Action<int> onSwipe;
+    private readonly Action<SwipeDirection> onSwipe;
     private readonly Dictionary<nint, TouchpadDevice?> devices = [];
     private nint buffer;
     private uint capacity;
     private bool disposed;
 
-    internal TouchpadInput(Action<int> onSwipe)
+    internal TouchpadInput(Action<SwipeDirection> onSwipe)
     {
         this.onSwipe = onSwipe;
         CreateHandle(new CreateParams { Caption = "WinMacTouchpad.RawInput", Parent = new nint(-3) });
@@ -33,7 +33,7 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message message)
     {
-        List<int>? actions = null;
+        List<SwipeDirection>? actions = null;
         if (message.Msg == WmInput && !disposed)
             actions = ReadReports(message.LParam);
         else if (message.Msg == WmInputDeviceChange && devices.Remove(message.LParam, out var device))
@@ -53,7 +53,7 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         }
     }
 
-    private List<int>? ReadReports(nint rawInput)
+    private List<SwipeDirection>? ReadReports(nint rawInput)
     {
         uint size = 0;
         if (GetRawInputData(rawInput, RidInput, 0, ref size, HeaderSize) != 0 ||
@@ -89,13 +89,13 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         if (device is null)
             return null;
 
-        List<int>? actions = null;
+        List<SwipeDirection>? actions = null;
         var report = buffer + PayloadOffset;
         for (var index = 0; index < payload.ReportCount; index++, report += (int)payload.ReportSize)
         {
             var direction = device.Read(report, payload.ReportSize);
             HasSeenFourContacts |= device.HasSeenFourContacts;
-            if (direction != 0)
+            if (direction != SwipeDirection.None)
                 (actions ??= []).Add(direction);
         }
 

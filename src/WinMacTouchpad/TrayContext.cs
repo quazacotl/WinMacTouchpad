@@ -14,6 +14,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly TouchpadInput? _touchpad;
     private readonly int _inputError;
+    private ExposePicker? _exposePicker;
     private bool _restoredOnExit;
 
     public TrayContext()
@@ -37,7 +38,7 @@ internal sealed class TrayContext : ApplicationContext
 
         try
         {
-            _touchpad = new TouchpadInput(Switch);
+            _touchpad = new TouchpadInput(HandleSwipe);
         }
         catch (Win32Exception error)
         {
@@ -49,8 +50,9 @@ internal sealed class TrayContext : ApplicationContext
         Register(Keys.D2, "2", () => AssignToManualSet(1));
         Register(Keys.Left, "←", () => Switch(1));
         Register(Keys.Right, "→", () => Switch(-1));
+        Register(Keys.Down, "↓", ToggleExpose);
         _hotkeyStatus.Text = unavailable.Count == 0
-            ? "Ctrl+Alt+Shift + 1 / 2 / ← / →"
+            ? "Ctrl+Alt+Shift + 1 / 2 / ← / → / ↓"
             : $"Недоступно: Ctrl+Alt+Shift + {string.Join(" / ", unavailable)}";
         _icon.Visible = true;
 
@@ -91,11 +93,64 @@ internal sealed class TrayContext : ApplicationContext
             : "Тачпад: ждём данные";
     }
 
+    private void HandleSwipe(SwipeDirection direction)
+    {
+        switch (direction)
+        {
+            case SwipeDirection.Left:
+                Switch(1);
+                break;
+            case SwipeDirection.Right:
+                Switch(-1);
+                break;
+            case SwipeDirection.Down:
+                ToggleExpose();
+                break;
+        }
+    }
+
     private void Switch(int direction)
     {
         if (TouchpadStatus.Read() == TouchpadState.Active)
         {
+            _exposePicker?.Close();
             Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
+        }
+    }
+
+    private void ToggleExpose()
+    {
+        if (_exposePicker is not null)
+        {
+            _exposePicker.Close();
+            return;
+        }
+
+        if (TouchpadStatus.Read() != TouchpadState.Active)
+        {
+            return;
+        }
+
+        var foreground = WindowSetsNative.GetForegroundWindow();
+        var windows = ExposeWindows.FindFor(foreground, _windows.IsOnCurrentDesktop);
+        if (windows.Count == 0)
+        {
+            return;
+        }
+
+        var picker = new ExposePicker(windows, Screen.FromHandle(foreground).WorkingArea, window =>
+        {
+            if (!_windows.IsOnCurrentDesktop(window.Handle) || !ExposeWindows.TryActivate(window))
+            {
+                Report("Не удалось открыть выбранное окно.");
+            }
+        });
+        _exposePicker = picker;
+        picker.FormClosed += (_, _) => _exposePicker = null;
+        picker.Show();
+        if (!picker.IsDisposed)
+        {
+            picker.Activate();
         }
     }
 
@@ -138,6 +193,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _exposePicker?.Close();
             RestoreOnExit();
             _touchpad?.Dispose();
             _hotkeys.Dispose();

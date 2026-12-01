@@ -174,7 +174,7 @@ internal sealed partial class WindowSets : IDisposable
         windows.Clear();
     }
 
-    private bool IsOnCurrentDesktop(nint window) =>
+    internal bool IsOnCurrentDesktop(nint window) =>
         desktops is not null && desktops.IsWindowOnCurrentVirtualDesktop(window, out var current) == 0 && current;
 
     private void PruneClosedWindows()

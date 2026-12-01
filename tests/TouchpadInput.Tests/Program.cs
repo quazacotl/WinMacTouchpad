@@ -4,6 +4,7 @@ var checks = new (string Name, Action Run)[]
 {
     (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
+    (nameof(SwipeDownExactlyOnce), SwipeDownExactlyOnce),
     (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
     (nameof(RejectFifthFinger), RejectFifthFinger),
     (nameof(RejectReplacement), RejectReplacement),
@@ -33,25 +34,43 @@ static void RespectEffectiveTouchpadState()
 static void SwipeExactlyOnce()
 {
     var swipe = new SwipeRecognizer();
-    Equal(0, swipe.Read(Contacts(3)), "three-finger approach");
-    Equal(0, swipe.Read(Contacts(4)), "four-finger start");
-    Equal(1, swipe.Read(Contacts(4, dx: -0.15)), "left");
-    Equal(0, swipe.Read(Contacts(4, dx: -0.3)), "same swipe");
-    Equal(0, swipe.Read(Contacts(2)), "some fingers lifted");
-    Equal(0, swipe.Read(Contacts(4, dx: 0.25)), "no rearm until all fingers lift");
-    Equal(0, swipe.Read([]), "all fingers lifted");
-    Equal(0, swipe.Read(Contacts(4)), "new start");
-    Equal(-1, swipe.Read(Contacts(4, dx: 0.15)), "right");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(3)), "three-finger approach");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "four-finger start");
+    Equal(SwipeDirection.Left, swipe.Read(Contacts(4, dx: -0.15)), "left");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: -0.3)), "same swipe");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2)), "some fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.25)), "no rearm until all fingers lift");
+    Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "new start");
+    Equal(SwipeDirection.Right, swipe.Read(Contacts(4, dx: 0.15)), "right");
+}
+
+static void SwipeDownExactlyOnce()
+{
+    var swipe = new SwipeRecognizer();
+    Equal(SwipeDirection.None, swipe.Read(Contacts(3)), "three-finger approach");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "four-finger start");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.02, dy: 0.09)), "short downward motion");
+    var partial = Contacts(4, dy: 0.16);
+    partial[0] = Contacts(4)[0];
+    Equal(SwipeDirection.None, swipe.Read(partial), "one finger stays still");
+    Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dx: 0.04, dy: 0.15)), "dominant downward motion");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: 0.3)), "same downward swipe");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2)), "some fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: 0.25)), "no downward rearm until all fingers lift");
+    Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "new start");
+    Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dy: 0.15)), "another downward swipe");
 }
 
 static void RejectVerticalAndDiagonal()
 {
-    foreach (var dx in new[] { 0.0, 0.15 })
+    foreach (var (dx, dy) in new[] { (0.0, -0.15), (0.15, 0.15), (-0.15, 0.15) })
     {
         var swipe = new SwipeRecognizer();
         swipe.Read(Contacts(4));
-        Equal(0, swipe.Read(Contacts(4, dx, dy: 0.15)), "non-horizontal");
-        Equal(0, swipe.Read(Contacts(4, dx: 0.3)), "axis already rejected");
+        Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx, dy)), "up or diagonal");
+        Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.3)), "axis already rejected");
     }
 }
 
@@ -59,8 +78,8 @@ static void RejectFifthFinger()
 {
     var swipe = new SwipeRecognizer();
     swipe.Read(Contacts(4));
-    Equal(0, swipe.Read(Contacts(5, dx: -0.15)), "five fingers");
-    Equal(0, swipe.Read(Contacts(4, dx: -0.3)), "reducing to four cannot trigger");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(5, dx: -0.15)), "five fingers");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: -0.3)), "reducing to four cannot trigger");
 }
 
 static void RejectReplacement()
@@ -69,7 +88,7 @@ static void RejectReplacement()
     swipe.Read(Contacts(4));
     var replacement = Contacts(4, dx: 0.15);
     replacement[0] = replacement[0] with { Id = 7 };
-    Equal(0, swipe.Read(replacement), "same count with a replacement contact");
+    Equal(SwipeDirection.None, swipe.Read(replacement), "same count with a replacement contact");
 }
 
 static void IgnoreUncertainContact()
@@ -80,7 +99,7 @@ static void IgnoreUncertainContact()
     swipe.Read(contacts);
     contacts = Contacts(4, dx: 0.15);
     contacts[0] = contacts[0] with { IsConfident = false };
-    Equal(0, swipe.Read(contacts), "three fingers and a palm");
+    Equal(SwipeDirection.None, swipe.Read(contacts), "three fingers and a palm");
 }
 
 static void JoinHybridParts()
@@ -146,9 +165,9 @@ static void SeparateDevices()
     var left = new SwipeRecognizer();
     var right = new SwipeRecognizer();
     left.Read(Contacts(4));
-    Equal(0, right.Read(Contacts(4, dx: 0.24)), "second device starts its own track");
-    Equal(1, left.Read(Contacts(4, dx: -0.15)), "first device still tracks");
-    Equal(-1, right.Read(Contacts(4, dx: 0.39)), "second device tracks its own direction");
+    Equal(SwipeDirection.None, right.Read(Contacts(4, dx: 0.24)), "second device starts its own track");
+    Equal(SwipeDirection.Left, left.Read(Contacts(4, dx: -0.15)), "first device still tracks");
+    Equal(SwipeDirection.Right, right.Read(Contacts(4, dx: 0.39)), "second device tracks its own direction");
 }
 
 static TouchContact[] Contacts(int count, double dx = 0, double dy = 0) =>
