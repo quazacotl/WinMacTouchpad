@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../src/WinMacTouchpad/Input/SwipeRecognizer.cs" Link="SwipeRecognizer.cs" />
     <Compile Include="../../src/WinMacTouchpad/Input/TouchFrameAssembler.cs" Link="TouchFrameAssembler.cs" />
+    <Compile Include="../../src/WinMacTouchpad/Input/TouchpadStatus.cs" Link="TouchpadStatus.cs" />
   </ItemGroup>
 </Project>

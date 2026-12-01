@@ -65,6 +65,17 @@ internal sealed class TrayContext : ApplicationContext
 
     private string DescribeInput()
     {
+        var state = TouchpadStatus.Read();
+        if (state == TouchpadState.Inactive)
+        {
+            return "Тачпад: неактивен в Windows";
+        }
+
+        if (state == TouchpadState.Unknown)
+        {
+            return "Тачпад: состояние недоступно";
+        }
+
         if (_touchpad is null)
         {
             return $"Тачпад: ошибка регистрации Win32 {_inputError}";
@@ -80,10 +91,21 @@ internal sealed class TrayContext : ApplicationContext
             : "Тачпад: ждём данные";
     }
 
-    private void Switch(int direction) => Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
+    private void Switch(int direction)
+    {
+        if (TouchpadStatus.Read() == TouchpadState.Active)
+        {
+            Report(_windows.SwitchAtCursor(direction, automatic: !_manualMode.Checked));
+        }
+    }
 
     private void AssignToManualSet(int setIndex)
     {
+        if (TouchpadStatus.Read() != TouchpadState.Active)
+        {
+            return;
+        }
+
         Report(_manualMode.Checked
             ? _windows.AssignForeground(setIndex)
             : "Для назначения окон включи «Ручные наборы» в меню трея.");

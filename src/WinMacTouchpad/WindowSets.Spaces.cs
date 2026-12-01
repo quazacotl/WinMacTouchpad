@@ -97,6 +97,19 @@ internal sealed partial class WindowSets
         var targetIndex = Math.Clamp(currentIndex + Math.Sign(direction), -1, spaces.Windows.Count - 1);
         var target = targetIndex < 0 ? 0 : spaces.Windows[targetIndex];
 
+        const string switchError = "Некоторые окна не приняли команду переключения.";
+        spaces.LastTarget = target;
+        if (target == current)
+        {
+            return null;
+        }
+
+        // Сначала возвращаем новое окно, пока предыдущее ещё на экране.
+        if (target != 0 && (!IsTrackedOnMonitor(target, monitor) || !TryRestore(target, windows[target])))
+        {
+            return switchError;
+        }
+
         var complete = true;
         foreach (var window in spaces.Windows)
         {
@@ -106,13 +119,7 @@ internal sealed partial class WindowSets
             }
         }
 
-        if (target != 0 && target != current && IsTrackedOnMonitor(target, monitor))
-        {
-            complete &= TryRestore(target, windows[target]) && RaiseWithoutActivation(target);
-        }
-
-        spaces.LastTarget = target;
-        return complete ? null : "Некоторые окна не приняли команду переключения.";
+        return complete ? null : switchError;
     }
 
     private bool IsTrackedOnMonitor(nint window, nint monitor) =>

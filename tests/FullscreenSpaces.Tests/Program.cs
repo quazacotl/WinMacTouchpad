@@ -11,6 +11,7 @@ internal static class Program
 
         var main = Screen.PrimaryScreen ?? throw new InvalidOperationException("Основной монитор отсутствует.");
         var other = Screen.AllScreens.FirstOrDefault(screen => !screen.Primary);
+        VerifyBoundaryDoesNotTouchWindows(main);
         VerifyOrderAndBase(main);
         VerifyUnmaximizeAndManualMinimize(main);
         if (other is not null)
@@ -21,6 +22,19 @@ internal static class Program
         {
             Console.WriteLine("Второй монитор отсутствует. Проверка разделения пропущена.");
         }
+    }
+
+    private static void VerifyBoundaryDoesNotTouchWindows(Screen screen)
+    {
+        using var earlier = Open(screen, "Окно за крайним пространством", maximized: true);
+        using var later = Open(screen, "Крайнее пространство", fullscreen: true);
+        Expect(SetWindowPos(later.Handle, 0, 0, 0, 0, 0, 0x0013), "Крайнее окно находится поверх первого.");
+        using var spaces = CreateTestSpaces();
+
+        Switch(spaces, screen, +1);
+        Expect(!IsIconic(earlier.Handle) && !IsIconic(later.Handle),
+            "Свайп за границу списка не меняет состояние окон.");
+        Console.WriteLine("PASS свайп за границу не трогает окна");
     }
 
     private static void VerifyOrderAndBase(Screen screen)
@@ -43,9 +57,12 @@ internal static class Program
         Switch(spaces, screen, -1);
         Expect(IsIconic(earlier.Handle) && IsIconic(later.Handle),
             "С базового экрана смахивание вправо не перескакивает в последний слот.");
+        Expect(SetWindowPos(ordinary.Handle, 0, 0, 0, 0, 0, 0x0013), "Обычное окно находится сверху на базовом экране.");
         Switch(spaces, screen, +1);
         WaitFor(() => !IsIconic(earlier.Handle) && IsZoomed(earlier.Handle) && IsIconic(later.Handle),
-            "Смахивание влево с базового экрана показывает первое полноэкранное пространство.");
+            "Смахивание влево с базового экрана показывает первое пространство.");
+        Expect(IsAbove(earlier.Handle, ordinary.Handle),
+            "Восстановленное окно оказывается выше обычного окна без отдельного подъёма.");
         Switch(spaces, screen, +1);
         WaitFor(() => IsIconic(earlier.Handle) && !IsIconic(later.Handle),
             "Следующее смахивание влево показывает второе пространство.");
@@ -148,6 +165,22 @@ internal static class Program
             form.Dispose();
             throw;
         }
+    }
+
+    private static bool IsAbove(nint candidate, nint other)
+    {
+        const uint previousInZOrder = 3;
+        for (var window = WindowSetsNative.GetWindow(other, previousInZOrder);
+             window != 0;
+             window = WindowSetsNative.GetWindow(window, previousInZOrder))
+        {
+            if (window == candidate)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static Rectangle OrdinaryBounds(Screen screen) =>

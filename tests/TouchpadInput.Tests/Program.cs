@@ -2,6 +2,7 @@ using WinMacTouchpad.Input;
 
 var checks = new (string Name, Action Run)[]
 {
+    (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
     (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
     (nameof(RejectFifthFinger), RejectFifthFinger),
@@ -18,6 +19,15 @@ foreach (var (name, check) in checks)
 {
     check();
     Console.WriteLine($"PASS {name}");
+}
+
+static void RespectEffectiveTouchpadState()
+{
+    Equal(TouchpadState.Inactive, TouchpadStatus.Decode(0x0F), "touchpad enabled but suppressed by the mouse");
+    Equal(TouchpadState.Inactive, TouchpadStatus.Decode(0x07), "touchpad switched off");
+    Equal(TouchpadState.Inactive, TouchpadStatus.Decode(0), "no touchpad");
+    Equal(TouchpadState.Active, TouchpadStatus.Decode(0x19), "touchpad active without a mouse");
+    Equal(TouchpadState.Active, TouchpadStatus.Decode(0x1D), "touchpad configured to stay active with a mouse");
 }
 
 static void SwipeExactlyOnce()
