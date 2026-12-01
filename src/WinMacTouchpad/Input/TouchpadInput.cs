@@ -11,14 +11,16 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
     private static readonly int PayloadOffset = (int)HeaderSize + Marshal.SizeOf<RawHidHeader>();
 
     private readonly Action<SwipeDirection> onSwipe;
+    private readonly Func<bool> isOverviewOpen;
     private readonly Dictionary<nint, TouchpadDevice?> devices = [];
     private nint buffer;
     private uint capacity;
     private bool disposed;
 
-    internal TouchpadInput(Action<SwipeDirection> onSwipe)
+    internal TouchpadInput(Action<SwipeDirection> onSwipe, Func<bool> isOverviewOpen)
     {
         this.onSwipe = onSwipe;
+        this.isOverviewOpen = isOverviewOpen;
         CreateHandle(new CreateParams { Caption = "WinMacTouchpad.RawInput", Parent = new nint(-3) });
         if (Register(Handle, RidevInputSink | RidevDevNotify))
             return;
@@ -90,10 +92,11 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
             return null;
 
         List<SwipeDirection>? actions = null;
+        var overviewOpen = isOverviewOpen();
         var report = buffer + PayloadOffset;
         for (var index = 0; index < payload.ReportCount; index++, report += (int)payload.ReportSize)
         {
-            var direction = device.Read(report, payload.ReportSize);
+            var direction = device.Read(report, payload.ReportSize, overviewOpen);
             HasSeenFourContacts |= device.HasSeenFourContacts;
             if (direction != SwipeDirection.None)
                 (actions ??= []).Add(direction);

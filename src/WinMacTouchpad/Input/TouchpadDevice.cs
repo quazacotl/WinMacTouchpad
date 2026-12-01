@@ -66,7 +66,7 @@ internal sealed class TouchpadDevice : IDisposable
         }
     }
 
-    internal SwipeDirection Read(nint report, uint length)
+    internal SwipeDirection Read(nint report, uint length, bool overviewOpen)
     {
         if (length != reportByteLength)
         {
@@ -140,7 +140,7 @@ internal sealed class TouchpadDevice : IDisposable
             HasSeenFourContacts = down == 4;
         }
 
-        return swipe.Read(frames.Contacts);
+        return swipe.Read(frames.Contacts, overviewOpen);
     }
 
     private void Invalidate()

@@ -219,9 +219,14 @@ internal sealed class ExposePicker : Form
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        MoveSelection(step);
+        return true;
+    }
+
+    internal void MoveSelection(int step)
+    {
         var current = items.FindIndex(item => item.Button.Focused);
         items[Math.Clamp(current + step, 0, items.Count - 1)].Button.Focus();
-        return true;
     }
 
     protected override void OnDeactivate(EventArgs e)

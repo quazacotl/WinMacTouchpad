@@ -38,7 +38,7 @@ internal sealed class TrayContext : ApplicationContext
 
         try
         {
-            _touchpad = new TouchpadInput(HandleSwipe);
+            _touchpad = new TouchpadInput(HandleSwipe, () => _exposePicker is not null);
         }
         catch (Win32Exception error)
         {
@@ -97,11 +97,18 @@ internal sealed class TrayContext : ApplicationContext
     {
         switch (direction)
         {
-            case SwipeDirection.Left:
+            case SwipeDirection.Left when _exposePicker is null:
                 Switch(1);
                 break;
-            case SwipeDirection.Right:
+            case SwipeDirection.Right when _exposePicker is null:
                 Switch(-1);
+                break;
+            case SwipeDirection.TwoFingerLeft:
+            case SwipeDirection.TwoFingerRight:
+                if (_exposePicker is { } picker && TouchpadStatus.Read() == TouchpadState.Active)
+                {
+                    picker.MoveSelection(direction == SwipeDirection.TwoFingerLeft ? -1 : 1);
+                }
                 break;
             case SwipeDirection.Down:
                 ToggleExpose();

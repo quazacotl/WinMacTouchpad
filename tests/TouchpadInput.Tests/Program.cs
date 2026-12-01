@@ -5,6 +5,10 @@ var checks = new (string Name, Action Run)[]
     (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
     (nameof(SwipeDownExactlyOnce), SwipeDownExactlyOnce),
+    (nameof(TwoFingerSwipeOnlyInOverview), TwoFingerSwipeOnlyInOverview),
+    (nameof(OverviewRejectsVerticalScroll), OverviewRejectsVerticalScroll),
+    (nameof(OverviewSeparatesTwoAndFourFingers), OverviewSeparatesTwoAndFourFingers),
+    (nameof(DismissingOverviewDoesNotSwitchSpacesMidSwipe), DismissingOverviewDoesNotSwitchSpacesMidSwipe),
     (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
     (nameof(RejectFifthFinger), RejectFifthFinger),
     (nameof(RejectReplacement), RejectReplacement),
@@ -61,6 +65,53 @@ static void SwipeDownExactlyOnce()
     Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "new start");
     Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dy: 0.15)), "another downward swipe");
+}
+
+static void TwoFingerSwipeOnlyInOverview()
+{
+    var swipe = new SwipeRecognizer();
+    swipe.Read(Contacts(2));
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dx: 0.15)), "outside the overview");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dx: 0.20), overviewOpen: true), "already touching when the overview opens");
+    swipe.Read([], overviewOpen: true);
+    swipe.Read(Contacts(2), overviewOpen: true);
+    Equal(SwipeDirection.TwoFingerRight, swipe.Read(Contacts(2, dx: 0.15), overviewOpen: true), "right");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dx: 0.25), overviewOpen: true), "same swipe");
+    swipe.Read([], overviewOpen: true);
+    swipe.Read(Contacts(2), overviewOpen: true);
+    Equal(SwipeDirection.TwoFingerLeft, swipe.Read(Contacts(2, dx: -0.15), overviewOpen: true), "left");
+}
+
+static void OverviewRejectsVerticalScroll()
+{
+    var swipe = new SwipeRecognizer();
+    swipe.Read(Contacts(2), overviewOpen: true);
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dy: 0.15), overviewOpen: true), "scroll down");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dx: -0.25, dy: 0.15), overviewOpen: true), "scroll curves sideways");
+}
+
+static void OverviewSeparatesTwoAndFourFingers()
+{
+    var swipe = new SwipeRecognizer();
+    swipe.Read(Contacts(2), overviewOpen: true);
+    swipe.Read(Contacts(4), overviewOpen: true);
+    Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dy: 0.15), overviewOpen: true), "four fingers close the overview");
+    swipe.Read([], overviewOpen: true);
+    swipe.Read(Contacts(4), overviewOpen: true);
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.15), overviewOpen: true), "four fingers do not navigate horizontally");
+    swipe.Read(Contacts(2, dx: 0.15), overviewOpen: true);
+    Equal(SwipeDirection.None, swipe.Read(Contacts(2, dx: 0.30), overviewOpen: true), "lifting two fingers does not create a swipe");
+}
+
+static void DismissingOverviewDoesNotSwitchSpacesMidSwipe()
+{
+    var swipe = new SwipeRecognizer();
+    swipe.Read(Contacts(4), overviewOpen: true);
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.06), overviewOpen: true), "movement below threshold");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.15)), "overview closed without lifting fingers");
+    swipe.Read([]);
+    swipe.Read(Contacts(4));
+    Equal(SwipeDirection.Right, swipe.Read(Contacts(4, dx: 0.15)), "new gesture outside the overview");
 }
 
 static void RejectVerticalAndDiagonal()
