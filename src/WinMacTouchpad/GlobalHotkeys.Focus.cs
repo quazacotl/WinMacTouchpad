@@ -8,6 +8,8 @@ internal sealed partial class GlobalHotkeys
     private const int FocusSignalId = 0x4F24;
     private const ushort FocusSignalKey = 0x87; // VK_F24
     private const uint NoRepeat = 0x4000;
+    private const uint KeyboardInputType = 1;
+    private const uint KeyUp = 0x0002;
     private static readonly int[] BlockingKeys = [0x10, 0x11, 0x12, 0x5B, 0x5C, FocusSignalKey];
     private readonly Timer _focusTimer = new() { Interval = 25 };
     private Action? _foregroundAction;
@@ -49,7 +51,7 @@ internal sealed partial class GlobalHotkeys
 
         // Регистрируем клавишу только на время запроса, чтобы Windows направила ввод нашей панели.
         _focusSignalRegistered = RegisterHotKey(Handle, FocusSignalId, NoRepeat, FocusSignalKey);
-        if (!_focusSignalRegistered || !SendFocusSignal())
+        if (!_focusSignalRegistered || !SendKey(FocusSignalKey))
         {
             CancelForegroundInput();
         }
@@ -78,24 +80,55 @@ internal sealed partial class GlobalHotkeys
         }
     }
 
-    private static bool SendFocusSignal()
+    private static bool SendKey(ushort key)
     {
-        const uint keyboard = 1;
-        const uint keyUp = 2;
         NativeInput[] inputs =
         [
-            new() { Type = keyboard, Data = new() { Keyboard = new() { Key = FocusSignalKey } } },
-            new() { Type = keyboard, Data = new() { Keyboard = new() { Key = FocusSignalKey, Flags = keyUp } } },
+            KeyInput(key),
+            KeyInput(key, KeyUp),
         ];
         var size = Marshal.SizeOf<NativeInput>();
         var sent = SendInput((uint)inputs.Length, inputs, size);
-        if (sent == 1)
-        {
-            SendInput(1, [inputs[1]], size);
-        }
-
-        return sent == inputs.Length;
+        return sent == inputs.Length || (sent == 1 && SendInput(1, [inputs[1]], size) == 1);
     }
+
+    internal static bool TryOpenTaskView()
+    {
+        const ushort windowsKey = (ushort)Keys.LWin;
+        const ushort tab = (ushort)Keys.Tab;
+        const uint extendedKey = 0x0001;
+        if (GetAsyncKeyState(tab) < 0 || BlockingKeys.Any(key => GetAsyncKeyState(key) < 0))
+            return false;
+
+        NativeInput[] inputs =
+        [
+            KeyInput(windowsKey, extendedKey),
+            KeyInput(tab),
+            KeyInput(tab, KeyUp),
+            KeyInput(windowsKey, extendedKey | KeyUp),
+        ];
+        var size = Marshal.SizeOf<NativeInput>();
+        var sent = SendInput((uint)inputs.Length, inputs, size);
+        if (sent == inputs.Length)
+            return true;
+        if (sent == 0)
+            return false;
+
+        // Если Windows приняла часть последовательности, отпускаем уже нажатые клавиши.
+        NativeInput[] releases = sent == 2 ? inputs[2..] : [inputs[^1]];
+        var released = SendInput((uint)releases.Length, releases, size);
+        return sent >= 2 && released == releases.Length;
+    }
+
+    internal static bool TryCloseTaskView(nint taskView)
+    {
+        const ushort escape = (ushort)Keys.Escape;
+        return taskView != 0 && GetAsyncKeyState(escape) >= 0 && !BlockingKeys.Any(key => GetAsyncKeyState(key) < 0) &&
+            WindowSetsNative.GetForegroundWindow() == taskView && SendKey(escape);
+    }
+
+    private static NativeInput KeyInput(ushort key, uint flags = 0) =>
+        new() { Type = KeyboardInputType, Data = new() { Keyboard = new() { Key = key, Flags = flags } } };
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeInput

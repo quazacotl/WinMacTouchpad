@@ -5,6 +5,7 @@ var checks = new (string Name, Action Run)[]
     (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
     (nameof(SwipeDownExactlyOnce), SwipeDownExactlyOnce),
+    (nameof(SwipeUpExactlyOnce), SwipeUpExactlyOnce),
     (nameof(TwoFingerSwipeOnlyInOverview), TwoFingerSwipeOnlyInOverview),
     (nameof(OverviewRejectsVerticalScroll), OverviewRejectsVerticalScroll),
     (nameof(OverviewSeparatesTwoAndFourFingers), OverviewSeparatesTwoAndFourFingers),
@@ -17,7 +18,7 @@ var checks = new (string Name, Action Run)[]
     (nameof(SpacePreviewCanTurnIntoOverview), SpacePreviewCanTurnIntoOverview),
     (nameof(DragCancellationDoesNotStartASwipe), DragCancellationDoesNotStartASwipe),
     (nameof(DragRejectsOverviewAndUncertainContacts), DragRejectsOverviewAndUncertainContacts),
-    (nameof(RejectVerticalAndDiagonal), RejectVerticalAndDiagonal),
+    (nameof(RejectDiagonal), RejectDiagonal),
     (nameof(RejectFifthFinger), RejectFifthFinger),
     (nameof(RejectReplacement), RejectReplacement),
     (nameof(IgnoreUncertainContact), IgnoreUncertainContact),
@@ -68,17 +69,37 @@ static void SwipeDownExactlyOnce()
     var swipe = new SwipeRecognizer();
     Equal(SwipeDirection.None, swipe.Read(Contacts(3)), "three-finger approach");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "four-finger start");
-    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.02, dy: 0.09)), "short downward motion");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.02, dy: 0.06)), "short downward motion");
     var partial = Contacts(4, dy: 0.16);
     partial[0] = Contacts(4)[0];
     Equal(SwipeDirection.None, swipe.Read(partial), "one finger stays still");
-    Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dx: 0.04, dy: 0.15)), "dominant downward motion");
+    Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dx: 0.04, dy: 0.08)), "dominant downward motion opens early");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: 0.3)), "same downward swipe");
     Equal(SwipeDirection.None, swipe.Read(Contacts(2)), "some fingers lifted");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: 0.25)), "no downward rearm until all fingers lift");
     Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
     Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "new start");
     Equal(SwipeDirection.Down, swipe.Read(Contacts(4, dy: 0.15)), "another downward swipe");
+}
+
+static void SwipeUpExactlyOnce()
+{
+    var swipe = new SwipeRecognizer();
+    Equal(SwipeDirection.None, swipe.Read(Contacts(3)), "three-finger approach");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(3, dy: -0.15)), "three fingers do not open Task View");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4)), "four-finger start");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: -0.06)), "short upward motion");
+    var partial = Contacts(4, dy: -0.15);
+    partial[0] = Contacts(4)[0];
+    Equal(SwipeDirection.None, swipe.Read(partial), "one finger stays still");
+    Equal(SwipeDirection.Up, swipe.Read(Contacts(4, dx: 0.02, dy: -0.08)), "dominant upward motion opens early");
+    Equal(SpaceSwipePhase.None, swipe.Space.Phase, "up does not switch spaces");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: -0.25)), "same upward swipe");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(3, dy: -0.25)), "some fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4, dy: -0.3)), "no rearm until all fingers lift");
+    Equal(SwipeDirection.None, swipe.Read([]), "all fingers lifted");
+    Equal(SwipeDirection.None, swipe.Read(Contacts(4), overviewOpen: true), "four fingers in App Exposé");
+    Equal(SwipeDirection.Up, swipe.Read(Contacts(4, dy: -0.15), overviewOpen: true), "up works from App Exposé");
 }
 
 static void TwoFingerSwipeOnlyInOverview()
@@ -254,13 +275,13 @@ static void DragRejectsOverviewAndUncertainContacts()
     Equal(DragPhase.End, gestures.Read(replacement, 3200).Drag.Phase, "a replaced finger ends a running drag");
 }
 
-static void RejectVerticalAndDiagonal()
+static void RejectDiagonal()
 {
-    foreach (var (dx, dy) in new[] { (0.0, -0.15), (0.15, 0.15), (-0.15, 0.15) })
+    foreach (var (dx, dy) in new[] { (0.15, -0.15), (0.15, 0.15), (-0.15, 0.15) })
     {
         var swipe = new SwipeRecognizer();
         swipe.Read(Contacts(4));
-        Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx, dy)), "up or diagonal");
+        Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx, dy)), "diagonal");
         Equal(SwipeDirection.None, swipe.Read(Contacts(4, dx: 0.3)), "axis already rejected");
         Equal(SpaceSwipePhase.None, swipe.Space.Phase, "axis rejection prevents preview");
     }

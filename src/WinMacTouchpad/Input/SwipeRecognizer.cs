@@ -8,6 +8,7 @@ internal enum SwipeDirection
     Left,
     Right,
     Down,
+    Up,
     TwoFingerLeft,
     TwoFingerRight
 }
@@ -21,6 +22,7 @@ internal sealed class SwipeRecognizer
     private const int OverviewFingerCount = 2;
     private const int FourFingerCount = 4;
     private const double SwipeDistance = 0.10;
+    private const double VerticalSwipeDistance = 0.075;
     private const double MinimumFingerDistance = 0.025;
     private const double RejectDistance = 0.08;
     private const double AxisRatio = 1.5;
@@ -31,7 +33,7 @@ internal sealed class SwipeRecognizer
     private int fingerCount;
     private bool overviewWasOpen;
     private bool twoFingerBlocked;
-    private bool trackingDown;
+    private int verticalDirection;
     private bool consumed;
     private SwipeDirection spaceDirection;
     private double spaceProgress;
@@ -59,7 +61,8 @@ internal sealed class SwipeRecognizer
         {
             FinishSpace(commit: !overviewOpen && animateSpaces);
             fingerCount = 0;
-            overviewWasOpen = twoFingerBlocked = trackingDown = consumed = false;
+            verticalDirection = 0;
+            overviewWasOpen = twoFingerBlocked = consumed = false;
             return SwipeDirection.None;
         }
 
@@ -118,25 +121,32 @@ internal sealed class SwipeRecognizer
 
         var x = sumX / fingerCount;
         var y = sumY / fingerCount;
-        var horizontal = Math.Abs(x) >= AxisRatio * Math.Abs(y);
-        if (spaceDirection != SwipeDirection.None && !horizontal && Math.Abs(y) >= RejectDistance)
+        var absX = Math.Abs(x);
+        var absY = Math.Abs(y);
+        var horizontal = absX >= AxisRatio * absY;
+        var vertical = absY >= AxisRatio * absX;
+        var earlyVertical = fingerCount == FourFingerCount && vertical && absY >= VerticalSwipeDistance;
+        var trackVertical = !horizontal && (absY >= RejectDistance || earlyVertical);
+        if (spaceDirection != SwipeDirection.None && trackVertical)
             FinishSpace(commit: false);
 
-        if (trackingDown || (Math.Abs(y) >= RejectDistance && !horizontal))
+        if (verticalDirection != 0 || trackVertical)
         {
             // У Precision Touchpad положительное направление Y идёт от верхнего края вниз.
-            if (fingerCount == OverviewFingerCount || y < RejectDistance || y < AxisRatio * Math.Abs(x))
+            var direction = verticalDirection == 0 ? Math.Sign(y) : verticalDirection;
+            var distance = y * direction;
+            if (fingerCount != FourFingerCount || distance < VerticalSwipeDistance || !vertical)
             {
                 consumed = true;
                 return SwipeDirection.None;
             }
 
-            trackingDown = true;
-            if (y < SwipeDistance || !AllMoved(offsetsY, 1))
+            verticalDirection = direction;
+            if (!AllMoved(offsetsY, direction))
                 return SwipeDirection.None;
 
             consumed = true;
-            return SwipeDirection.Down;
+            return direction < 0 ? SwipeDirection.Up : SwipeDirection.Down;
         }
 
         if (fingerCount == FourFingerCount && !overviewWasOpen && animateSpaces)
@@ -145,7 +155,7 @@ internal sealed class SwipeRecognizer
             return SwipeDirection.None;
         }
 
-        if (Math.Abs(x) < SwipeDistance || !horizontal)
+        if (absX < SwipeDistance || !horizontal)
             return SwipeDirection.None;
 
         var sign = Math.Sign(x);

@@ -138,15 +138,6 @@ internal static class ExposeWindows
     private static extern bool EnumWindows(EnumWindowProcedure callback, nint parameter);
 
     [DllImport("user32.dll")]
-    private static extern nint GetShellWindow();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetClassNameW(nint window, StringBuilder className, int length);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowTextW(nint window, StringBuilder title, int length);
-
-    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowEnabled(nint window);
 

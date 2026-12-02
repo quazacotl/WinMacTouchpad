@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace WinMacTouchpad;
 
@@ -67,6 +68,15 @@ internal static class WindowSetsNative
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetShellWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern int GetClassNameW(nint window, StringBuilder className, int length);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern int GetWindowTextW(nint window, StringBuilder title, int length);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

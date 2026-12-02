@@ -11,14 +11,17 @@ internal sealed partial class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _inputStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _hotkeyStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _manualMode = new("Ручные наборы") { CheckOnClick = true };
+    private readonly System.Windows.Forms.Timer _taskViewCloseTimer = new() { Interval = 100 };
     private readonly NotifyIcon _icon;
     private readonly TouchpadInput? _touchpad;
     private readonly int _inputError;
     private ExposePicker? _exposePicker;
+    private long _taskViewCloseDeadline;
     private bool _restoredOnExit;
 
     public TrayContext()
     {
+        _taskViewCloseTimer.Tick += (_, _) => RetryClosingTaskView();
         _menu.Items.AddRange([
             _inputStatus,
             _hotkeyStatus,
@@ -51,7 +54,11 @@ internal sealed partial class TrayContext : ApplicationContext
         Register(Keys.D2, "2", () => AssignToManualSet(1));
         Register(Keys.Left, "←", () => Switch(1));
         Register(Keys.Right, "→", () => Switch(-1));
-        Register(Keys.Down, "↓", ToggleExpose);
+        Register(Keys.Down, "↓", () =>
+        {
+            if (_exposePicker is not null || TouchpadStatus.Read() == TouchpadState.Active)
+                ToggleExpose();
+        });
         _hotkeyStatus.Text = unavailable.Count == 0
             ? "Ctrl+Alt+Shift + 1 / 2 / ← / → / ↓"
             : $"Недоступно: Ctrl+Alt+Shift + {string.Join(" / ", unavailable)}";
@@ -112,9 +119,71 @@ internal sealed partial class TrayContext : ApplicationContext
                 }
                 break;
             case SwipeDirection.Down:
-                ToggleExpose();
+                HandleDownSwipe();
+                break;
+            case SwipeDirection.Up:
+                OpenTaskView();
                 break;
         }
+    }
+
+    private void HandleDownSwipe()
+    {
+        if (TouchpadStatus.Read() != TouchpadState.Active)
+            return;
+
+        var taskView = TaskView.FindForegroundWindow();
+        if (taskView == 0)
+        {
+            _taskViewCloseTimer.Stop();
+            ToggleExpose();
+            return;
+        }
+
+        _taskViewCloseDeadline = Environment.TickCount64 + 550;
+        GlobalHotkeys.TryCloseTaskView(taskView);
+        _taskViewCloseTimer.Start();
+    }
+
+    private void RetryClosingTaskView()
+    {
+        // Во время открытия Windows может передать фокус другому окну того же обзора.
+        var taskView = TaskView.FindForegroundWindow();
+        if (taskView == 0 || TouchpadStatus.Read() != TouchpadState.Active)
+        {
+            _taskViewCloseTimer.Stop();
+            return;
+        }
+
+        if (Environment.TickCount64 >= _taskViewCloseDeadline)
+        {
+            _taskViewCloseTimer.Stop();
+            Report("Не удалось закрыть представление задач Windows.");
+            return;
+        }
+
+        // Пока представление открывается или пользователь держит Win, Esc может не сработать.
+        GlobalHotkeys.TryCloseTaskView(taskView);
+    }
+
+    private void OpenTaskView()
+    {
+        if (TouchpadStatus.Read() != TouchpadState.Active)
+            return;
+
+        _taskViewCloseTimer.Stop();
+        if (TaskView.FindForegroundWindow() != 0)
+            return;
+
+        if (!GlobalHotkeys.TryOpenTaskView())
+        {
+            Report("Не удалось открыть представление задач Windows.");
+            return;
+        }
+
+        DismissSpacePreview();
+        _touchpad?.CancelDrag();
+        _exposePicker?.Close();
     }
 
     private void Switch(int direction)
@@ -133,11 +202,6 @@ internal sealed partial class TrayContext : ApplicationContext
         if (_exposePicker is not null)
         {
             _exposePicker.Close();
-            return;
-        }
-
-        if (TouchpadStatus.Read() != TouchpadState.Active)
-        {
             return;
         }
 
@@ -208,6 +272,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _taskViewCloseTimer.Stop();
         DismissSpacePreview();
         _touchpad?.CancelDrag();
         RestoreOnExit();
@@ -218,6 +283,7 @@ internal sealed partial class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _taskViewCloseTimer.Dispose();
             DisposeSpacePreviews();
             _touchpad?.Dispose();
             _exposePicker?.Close();
