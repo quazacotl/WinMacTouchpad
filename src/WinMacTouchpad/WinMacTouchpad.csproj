@@ -7,5 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>Assets\WinMacTouchpad.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\WinMacTouchpad.ico" LogicalName="WinMacTouchpad.WinMacTouchpad.ico" />
+  </ItemGroup>
 </Project>

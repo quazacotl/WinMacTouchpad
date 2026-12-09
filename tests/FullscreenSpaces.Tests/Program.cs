@@ -11,6 +11,7 @@ internal static class Program
 
         var main = Screen.PrimaryScreen ?? throw new InvalidOperationException("Основной монитор отсутствует.");
         var other = Screen.AllScreens.FirstOrDefault(screen => !screen.Primary);
+        VerifyPreviewRejectsOcclusion(main);
         VerifyForegroundBaseWindow(main, other);
         VerifyBoundaryDoesNotTouchWindows(main);
         VerifySpaceOrder(main);
@@ -23,6 +24,49 @@ internal static class Program
         {
             Console.WriteLine("Второй монитор отсутствует. Проверка разделения пропущена.");
         }
+    }
+
+    private static void VerifyPreviewRejectsOcclusion(Screen screen)
+    {
+        using var outgoing = Open(screen, "Окно для кадров анимации", maximized: true);
+        outgoing.BackColor = Color.Navy;
+        outgoing.Update();
+        var area = screen.WorkingArea;
+        var center = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+        var color = Color.Magenta;
+        using var cover = new ProbeForm
+        {
+            StartPosition = FormStartPosition.Manual,
+            Bounds = new Rectangle(center.X - 30, center.Y - 30, 60, 60),
+            BackColor = color,
+            FormBorderStyle = FormBorderStyle.None,
+            ShowInTaskbar = false,
+            TopMost = true
+        };
+
+        cover.Show();
+        WindowSetsNative.SetForegroundWindow(outgoing.Handle);
+        WaitFor(() =>
+        {
+            using var pixel = SpacePreviewCapture.CaptureScreen(new Rectangle(center, new Size(1, 1)));
+            return pixel?.GetPixel(0, 0).ToArgb() == color.ToArgb();
+        }, "Всплывающее окно перекрывает кадр исходящего окна.");
+
+        using var blocked = SpacePreviewCapture.TryCaptureWindow(area, outgoing.Handle);
+        Expect(blocked is null, "Окно поверх источника не попадает в кэш кадров.");
+
+        cover.Opacity = 0.5;
+        using var partlyBlocked = SpacePreviewCapture.TryCaptureWindow(area, outgoing.Handle);
+        Expect(partlyBlocked is null, "Полупрозрачное окно также закрывает исходящий кадр.");
+
+        cover.Opacity = 0;
+        outgoing.Update();
+        WaitFor(() =>
+        {
+            using var image = SpacePreviewCapture.TryCaptureWindow(area, outgoing.Handle);
+            return image?.GetPixel(center.X - area.X, center.Y - area.Y).ToArgb() == Color.Navy.ToArgb();
+        }, "Полностью прозрачное окно не мешает сохранить исходящий кадр.");
+        Console.WriteLine("PASS кэш различает перекрывающее и полностью прозрачное окно");
     }
 
     private static void VerifyForegroundBaseWindow(Screen screen, Screen? other)

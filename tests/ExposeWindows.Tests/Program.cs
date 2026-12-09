@@ -1,11 +1,16 @@
 using WinMacTouchpad;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--foreground-focus"])
+        {
+            CheckForegroundInput();
+            return;
+        }
 
         using var main = Open("Основное окно");
         using var secondary = Open("Ещё одно окно");
@@ -36,7 +41,8 @@ internal static class Program
         Require(!ExposeWindows.TryActivate(new(0, "Закрытое окно", (uint)Environment.ProcessId, false)),
             "Недействительный дескриптор не активируется.");
 
-        Console.WriteLine("Проверены окна приложения, свёрнутые окна, фильтр рабочего стола и недействительные дескрипторы.");
+        CheckHostedFrames(main.Handle, handles);
+        Console.WriteLine("Проверены окна приложения, свёрнутые окна, фильтр рабочего стола и группировка размещённых окон.");
     }
 
     private static Form Open(string title, bool isTool = false, Form? owner = null)

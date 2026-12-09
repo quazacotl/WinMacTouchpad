@@ -1,4 +1,7 @@
+using System.Security;
+using Microsoft.Win32;
 using System.ComponentModel;
+using System.Diagnostics;
 using WinMacTouchpad.Input;
 
 namespace WinMacTouchpad;
@@ -10,33 +13,63 @@ internal sealed partial class TrayContext : ApplicationContext
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _inputStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _hotkeyStatus = new() { Enabled = false };
+    private readonly ToolStripMenuItem _gestureStatus = new() { Enabled = false };
+    private readonly ToolStripMenuItem _gestureUnverified = new() { Enabled = false };
+    private const string StartupLabel = "Запись в автозагрузке Windows";
+    private readonly ToolStripMenuItem _startup = new(StartupLabel)
+    {
+        ToolTipText = "Разрешение запуска задаётся в разделе «Параметры → Приложения → Автозагрузка».",
+    };
     private readonly ToolStripMenuItem _manualMode = new("Ручные наборы") { CheckOnClick = true };
     private readonly System.Windows.Forms.Timer _taskViewCloseTimer = new() { Interval = 100 };
     private readonly NotifyIcon _icon;
+    private TrayToast? _toast;
+    private readonly Icon _trayIcon = new(typeof(TrayContext), "WinMacTouchpad.ico");
     private readonly TouchpadInput? _touchpad;
     private readonly int _inputError;
     private ExposePicker? _exposePicker;
     private long _taskViewCloseDeadline;
-    private bool _restoredOnExit;
 
     public TrayContext()
     {
+        TrayAppearance.Style(_menu);
         _taskViewCloseTimer.Tick += (_, _) => RetryClosingTaskView();
         _menu.Items.AddRange([
             _inputStatus,
+            _gestureStatus,
+            _gestureUnverified,
             _hotkeyStatus,
             new ToolStripSeparator(),
+            new ToolStripMenuItem("Настройки жестов Windows", null, (_, _) => OpenWindowsGestureSettings()),
+            new ToolStripMenuItem("Открыть инструкцию", null, (_, _) => ShowInstructions()),
             _manualMode,
+            _startup,
             new ToolStripMenuItem("Восстановить окна", null, (_, _) => RestoreFromMenu()),
             new ToolStripMenuItem("Выйти", null, (_, _) => ExitThread()),
         ]);
-        _menu.Opening += (_, _) => _inputStatus.Text = DescribeInput();
+        _menu.Opening += (_, _) =>
+        {
+            _inputStatus.Text = DescribeInput();
+            RefreshWindowsGestureStatus();
+            RefreshStartup();
+        };
+        _startup.Click += (_, _) => ToggleStartup();
         _manualMode.CheckedChanged += (_, _) => RestoreFromMenu();
         _icon = new NotifyIcon
         {
             Text = "WinMacTouchpad",
-            Icon = SystemIcons.Application,
+            Icon = _trayIcon,
             ContextMenuStrip = _menu,
+        };
+
+        _icon.MouseClick += (_, args) =>
+        {
+            if (args.Button == MouseButtons.Left && !_menu.Visible)
+            {
+                _menu.Show(Cursor.Position);
+                if (_menu.Visible)
+                    WindowSetsNative.SetForegroundWindow(_menu.Handle);
+            }
         };
 
         try
@@ -70,6 +103,67 @@ internal sealed partial class TrayContext : ApplicationContext
             {
                 unavailable.Add(label);
             }
+        }
+    }
+
+    private void RefreshStartup()
+    {
+        try
+        {
+            var state = StartupRegistration.Read(Registry.CurrentUser, Application.ExecutablePath);
+            _startup.Checked = state == StartupRegistrationState.Current;
+            _startup.Text = state == StartupRegistrationState.OtherCommand ? "Обновить путь автозапуска" : StartupLabel;
+            _startup.Enabled = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            _startup.Checked = false;
+            _startup.Text = StartupLabel;
+            _startup.Enabled = false;
+        }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            StartupRegistration.SetRegistered(Registry.CurrentUser, Application.ExecutablePath, registered: !_startup.Checked);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            Report("Не удалось изменить автозапуск WinMacTouchpad.");
+        }
+
+        RefreshStartup();
+    }
+
+    private void RefreshWindowsGestureStatus()
+    {
+        var status = WindowsGestureSettings.Read();
+        if (status.Conflicts.Count > 0)
+            _gestureStatus.Text = $"Конфликты Windows: {string.Join(", ", status.Conflicts)}";
+        else
+            _gestureStatus.Text = "Свайпы Windows: конфликтов нет";
+        _gestureStatus.Available = status.Conflicts.Count > 0 || status.Unverified.Count == 0;
+        _gestureUnverified.Available = status.Unverified.Count > 0;
+        _gestureUnverified.Text = $"Проверь в Windows: {string.Join(", ", status.Unverified)}";
+    }
+
+    private void ShowInstructions()
+    {
+        using var instructions = TrayAppearance.CreateInstructions(_trayIcon, OpenWindowsGestureSettings);
+        instructions.ShowDialog();
+    }
+
+    private void OpenWindowsGestureSettings()
+    {
+        try
+        {
+            using var settings = Process.Start(new ProcessStartInfo("ms-settings:devices-touchpad") { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+            Report("Не удалось открыть настройки тачпада Windows.");
         }
     }
 
@@ -231,7 +325,16 @@ internal sealed partial class TrayContext : ApplicationContext
         picker.Show();
         if (!picker.IsDisposed && !picker.TryTakeKeyboardFocus())
         {
-            _hotkeys.RequestForegroundInput(foreground, () => picker.TryTakeKeyboardFocus());
+            _hotkeys.RequestForegroundInput(foreground, picker.TryTakeKeyboardFocus, () =>
+            {
+                var activeWindow = WindowSetsNative.GetForegroundWindow();
+                if (picker.IsDisposed || !picker.IsHandleCreated || activeWindow == picker.Handle)
+                    return;
+
+                picker.Close();
+                if (activeWindow == foreground)
+                    Report("Не удалось передать фокус обзору окон.");
+            });
         }
     }
 
@@ -249,34 +352,20 @@ internal sealed partial class TrayContext : ApplicationContext
 
     private void Report(string? message)
     {
-        if (message is not null)
-        {
-            _icon.ShowBalloonTip(2500, "WinMacTouchpad", message, ToolTipIcon.Info);
-        }
-    }
+        if (message is null)
+            return;
 
-    private void RestoreOnExit()
-    {
-        if (!_restoredOnExit)
-        {
-            _windows.RestoreAll();
-            _restoredOnExit = true;
-        }
+        _toast?.Close();
+        var toast = new TrayToast(message, _trayIcon);
+        _toast = toast;
+        toast.FormClosed += (_, _) => _toast = null;
+        toast.Show();
     }
 
     private void RestoreFromMenu()
     {
         DisposeSpacePreviews();
         Report(_windows.RestoreAll());
-    }
-
-    protected override void ExitThreadCore()
-    {
-        _taskViewCloseTimer.Stop();
-        DismissSpacePreview();
-        _touchpad?.CancelDrag();
-        RestoreOnExit();
-        base.ExitThreadCore();
     }
 
     protected override void Dispose(bool disposing)
@@ -287,10 +376,11 @@ internal sealed partial class TrayContext : ApplicationContext
             DisposeSpacePreviews();
             _touchpad?.Dispose();
             _exposePicker?.Close();
-            RestoreOnExit();
             _hotkeys.Dispose();
             _windows.Dispose();
+            _toast?.Close();
             _icon.Dispose();
+            _trayIcon.Dispose();
             _menu.Dispose();
         }
 

@@ -10,5 +10,6 @@
     <Compile Include="../../src/WinMacTouchpad/Input/TouchpadGestures.cs" Link="TouchpadGestures.cs" />
     <Compile Include="../../src/WinMacTouchpad/Input/TouchFrameAssembler.cs" Link="TouchFrameAssembler.cs" />
     <Compile Include="../../src/WinMacTouchpad/Input/TouchpadStatus.cs" Link="TouchpadStatus.cs" />
+    <Compile Include="../../src/WinMacTouchpad/Input/WindowsGestureSettings.cs" Link="WindowsGestureSettings.cs" />
   </ItemGroup>
 </Project>

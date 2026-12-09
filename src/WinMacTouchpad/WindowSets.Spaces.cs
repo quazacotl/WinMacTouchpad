@@ -115,6 +115,9 @@ internal sealed partial class WindowSets
         return IsShown(plan.Target) && !spaces.Base.Any(IsShown);
     }
 
+    internal object? GetSpaceWindowIdentity(nint window) =>
+        window != 0 && GetPropW(window, marker) != 0 ? windows.GetValueOrDefault(window) : null;
+
     private List<SpaceWindow> FindTrackedWindows(nint monitor, string name)
     {
         var detected = findSpaceWindows(monitor);

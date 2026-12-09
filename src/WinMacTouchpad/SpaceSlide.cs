@@ -13,6 +13,7 @@ internal sealed class SpaceSlide : Form
     private const int NativeMotionSettleTime = 210;
     private const int AnimatedSwitchTimeout = 500;
     private const int WarmFinishTime = 105;
+    private const int NativeMotionFinishTime = 185;
     private const int HandoffTime = 55;
     private const int CancelTime = 85;
     private const double FullSizeProgress = 0.92;
@@ -22,7 +23,8 @@ internal sealed class SpaceSlide : Form
     private readonly Bitmap? current;
     private readonly int direction;
     private AnimationFrameClock? frameClock;
-    private Bitmap? next;
+    private readonly Bitmap? next;
+    private Bitmap? outgoingPreview;
     private ExposeThumbnail? liveCurrent;
     private ExposeThumbnail? liveNext;
     private Rectangle currentLiveFrame;
@@ -94,10 +96,7 @@ internal sealed class SpaceSlide : Form
 
     internal static SpaceSlide? TryShow(Rectangle bounds, int direction, Bitmap? previousPreview, double initialProgress = 0)
     {
-        if (previousPreview?.Size != bounds.Size)
-            previousPreview = null;
-
-        var snapshot = CaptureScreen(bounds);
+        var snapshot = SpacePreviewCapture.CaptureScreen(bounds);
         if (snapshot is null)
             return null;
 
@@ -120,25 +119,29 @@ internal sealed class SpaceSlide : Form
         }
     }
 
-    internal static SpaceSlide? TryShowLive(Rectangle bounds, int direction, nint currentWindow, nint nextWindow, double progress)
+    internal static SpaceSlide? TryShowLive(Rectangle bounds, int direction, nint currentWindow, nint nextWindow,
+        double progress, Bitmap? cachedNext = null, bool captureOutgoing = false)
     {
-        var snapshot = currentWindow == 0 ? CaptureScreen(bounds) : null;
+        var snapshot = currentWindow == 0 ? SpacePreviewCapture.CaptureScreen(bounds) : null;
         if (currentWindow == 0 && snapshot is null)
             return null;
 
         SpaceSlide? slide = null;
         try
         {
-            slide = new SpaceSlide(bounds, snapshot, direction, null);
+            slide = new SpaceSlide(bounds, snapshot, direction, cachedNext);
+            if (captureOutgoing)
+                slide.outgoingPreview = SpacePreviewCapture.TryCaptureWindow(bounds, currentWindow);
             if (currentWindow != 0)
                 slide.liveCurrent = ExposeThumbnail.TryCreate(slide.Handle, currentWindow);
-            slide.liveNext = ExposeThumbnail.TryCreate(slide.Handle, nextWindow);
+            if (cachedNext is null)
+                slide.liveNext = ExposeThumbnail.TryCreate(slide.Handle, nextWindow);
             var monitorFrame = Screen.FromRectangle(bounds).Bounds;
             monitorFrame.Offset(-bounds.X, -bounds.Y);
             slide.currentLiveFrame = slide.FrameFor(slide.liveCurrent, monitorFrame);
             slide.nextLiveFrame = slide.FrameFor(slide.liveNext, monitorFrame);
             slide.progress = Math.Min(progress, MaxPreviewProgress);
-            if ((currentWindow != 0 && slide.liveCurrent is null) || slide.liveNext is null || !slide.PlaceLivePreviews())
+            if ((currentWindow != 0 && slide.liveCurrent is null) || !slide.HasNextPreview || !slide.PlaceLivePreviews())
             {
                 slide.Dispose();
                 return null;
@@ -157,32 +160,19 @@ internal sealed class SpaceSlide : Form
         }
     }
 
-    private static Bitmap? CaptureScreen(Rectangle bounds)
+    internal Bitmap? TakePreview()
     {
-        Bitmap? snapshot = null;
-        try
-        {
-            snapshot = new Bitmap(bounds.Width, bounds.Height);
-            using var graphics = Graphics.FromImage(snapshot);
-            graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-            return snapshot;
-        }
-        catch (Exception error) when (error is Win32Exception or ExternalException or ArgumentException)
-        {
-            snapshot?.Dispose();
-            return null;
-        }
+        var image = outgoingPreview;
+        outgoingPreview = null;
+        return image;
     }
-
-    internal Bitmap? CopyPreview() => (Bitmap?)current?.Clone();
 
     private bool HasNextPreview => next is not null || liveNext is not null;
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        if (frameClock is null)
-            timer.Start();
+        timer.Start();
     }
 
     internal void Preview(double value)
@@ -209,7 +199,7 @@ internal sealed class SpaceSlide : Form
         firstSettledFrame = 0;
         nativeMotion = IsNativeMotionEnabled();
         if (HasNextPreview)
-            Finish(1, nativeMotion ? MinimumSettleTime + NativeMotionSettleTime + HandoffTime : WarmFinishTime);
+            Finish(1, nativeMotion ? NativeMotionFinishTime : WarmFinishTime);
         StartFrameClock();
     }
 
@@ -268,25 +258,24 @@ internal sealed class SpaceSlide : Form
         }
 
         var time = Math.Clamp(elapsed / finishDuration, 0, 1);
-        if (finishTo == 1 && HasNextPreview)
+        if (finishTo == 1)
         {
             AdvanceWarmFinish(time, elapsed);
             return;
         }
 
-        var eased = 1 - Math.Pow(1 - time, 3);
         if (time == 1 && switchSettled is null)
         {
             Close();
             return;
         }
-        SetProgress(finishFrom + (finishTo - finishFrom) * eased);
+        SetProgress(finishFrom * Math.Pow(1 - time, 3));
     }
 
     private void AdvanceWarmFinish(double time, double elapsed)
     {
         var remaining = 1 - time;
-        // Линейная часть сохраняет движение у края, пока проступает настоящее окно.
+        // Карточка доезжает до края независимо от того, когда Windows закончит переход.
         var distanceLeft = remaining * (0.2 + 0.8 * remaining * remaining);
         SetProgress(Math.Max(progress, 1 - (1 - finishFrom) * distanceLeft));
         if (switchSettled is not null || elapsed < finishDuration - HandoffTime)
@@ -322,11 +311,7 @@ internal sealed class SpaceSlide : Form
 
         // IsIconic меняется раньше, чем DWM заканчивает сворачивание на экране.
         if (firstSettledFrame == 0)
-        {
             firstSettledFrame = Stopwatch.GetTimestamp();
-            if (HasNextPreview)
-                finishDuration = Math.Max(finishDuration, (int)Math.Ceiling(sinceSwitch) + NativeMotionSettleTime + HandoffTime);
-        }
         return Stopwatch.GetElapsedTime(firstSettledFrame).TotalMilliseconds >= NativeMotionSettleTime;
     }
 
@@ -349,9 +334,9 @@ internal sealed class SpaceSlide : Form
         progress = value;
         if (moved)
         {
-            if (liveNext is not null)
+            if (liveCurrent is not null || liveNext is not null)
                 PlaceLivePreviews();
-            if (current is not null)
+            if (next is not null || current is not null)
                 Invalidate();
         }
     }
@@ -410,6 +395,7 @@ internal sealed class SpaceSlide : Form
             frameClock?.Dispose();
             timer.Dispose();
             next?.Dispose();
+            outgoingPreview?.Dispose();
             liveCurrent?.Dispose();
             liveNext?.Dispose();
             current?.Dispose();

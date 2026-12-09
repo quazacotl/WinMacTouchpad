@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using static WinMacTouchpad.WindowSetsNative;
 
 namespace WinMacTouchpad;
 
@@ -17,19 +18,11 @@ internal static class SpaceWindows
     private const int ToolWindow = 0x00000080;
     private const int NoActivate = 0x08000000;
     private const uint Owner = 4;
-    private const int ExtendedFrameBounds = 9;
-    private const int Cloaked = 14;
     private const int EdgeTolerance = 2;
 
     internal static IReadOnlyList<SpaceWindow> Find(nint monitor)
     {
-        if (monitor == 0)
-        {
-            return [];
-        }
-
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfoW(monitor, ref info))
+        if (!TryGetMonitorBounds(monitor, out var bounds))
         {
             return [];
         }
@@ -39,7 +32,7 @@ internal static class SpaceWindows
         var matches = new List<SpaceWindow>();
         EnumWindows((window, _) =>
         {
-            if (Classify(window, shell, monitor, info.Bounds, className) is { } candidate)
+            if (Classify(window, shell, monitor, bounds, className) is { } candidate)
             {
                 matches.Add(candidate);
             }
@@ -49,7 +42,7 @@ internal static class SpaceWindows
         return matches;
     }
 
-    private static SpaceWindow? Classify(nint window, nint shell, nint monitor, Rect bounds, StringBuilder className)
+    private static SpaceWindow? Classify(nint window, nint shell, nint monitor, NativeRect bounds, StringBuilder className)
     {
         if (window == shell || !IsWindowVisible(window) || IsIconic(window) ||
             MonitorFromWindow(window, 0) != monitor || GetWindow(window, Owner) != 0)
@@ -64,12 +57,12 @@ internal static class SpaceWindows
             return null;
         }
 
-        if (GetCloaked(window, Cloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+        if (IsWindowCloaked(window))
         {
             return null;
         }
 
-        if (GetWindowClass(window, className, className.Capacity) == 0)
+        if (GetClassNameW(window, className, className.Capacity) == 0)
         {
             return null;
         }
@@ -96,7 +89,7 @@ internal static class SpaceWindows
         return new SpaceWindow(window, IsDedicated: false);
     }
 
-    private static bool IsDedicated(nint window, int style, Rect bounds)
+    private static bool IsDedicated(nint window, int style, NativeRect bounds)
     {
         if (IsZoomed(window))
         {
@@ -120,73 +113,11 @@ internal static class SpaceWindows
                Math.Abs(frame.Bottom - bounds.Bottom) <= EdgeTolerance;
     }
 
-    private static bool TryGetFrame(nint window, out Rect frame) =>
-        GetFrameBounds(window, ExtendedFrameBounds, out frame, Marshal.SizeOf<Rect>()) == 0 ||
-        GetWindowRect(window, out frame);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        internal int Size;
-        internal Rect Bounds;
-        internal Rect WorkArea;
-        internal int Flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        internal int Left;
-        internal int Top;
-        internal int Right;
-        internal int Bottom;
-    }
-
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private delegate bool EnumWindowProcedure(nint window, nint parameter);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumWindows(EnumWindowProcedure callback, nint parameter);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetShellWindow();
-
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint window, uint flags);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindowVisible(nint window);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(nint window);
+    private static bool TryGetFrame(nint window, out NativeRect frame) =>
+        TryGetExtendedFrameBounds(window, out frame) || GetWindowRect(window, out frame);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsZoomed(nint window);
 
-    [DllImport("user32.dll")]
-    private static extern nint GetWindow(nint window, uint command);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetWindowLongW(nint window, int index);
-
-    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowClass(nint window, StringBuilder className, int length);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint window, out Rect rect);
-
-    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute", ExactSpelling = true)]
-    private static extern int GetCloaked(nint window, int attribute, out int value, int size);
-
-    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute", ExactSpelling = true)]
-    private static extern int GetFrameBounds(nint window, int attribute, out Rect value, int size);
 }

@@ -6,30 +6,34 @@ namespace WinMacTouchpad;
 internal sealed partial class GlobalHotkeys
 {
     private const int FocusSignalId = 0x4F24;
-    private const ushort FocusSignalKey = 0x87; // VK_F24
+    private const ushort FocusSignalKey = (ushort)Keys.F24;
+    private const ushort FallbackFocusSignalKey = (ushort)Keys.F23;
     private const uint NoRepeat = 0x4000;
     private const uint KeyboardInputType = 1;
     private const uint KeyUp = 0x0002;
     private static readonly int[] BlockingKeys = [0x10, 0x11, 0x12, 0x5B, 0x5C, FocusSignalKey];
     private readonly Timer _focusTimer = new() { Interval = 25 };
-    private Action? _foregroundAction;
+    private Func<bool>? _tryFocus;
+    private Action? _onFocusFailure;
     private nint _focusOrigin;
     private long _focusDeadline;
     private bool _focusSignalRegistered;
 
-    internal void RequestForegroundInput(nint foreground, Action onInput)
+    internal void RequestForegroundInput(nint foreground, Func<bool> tryFocus, Action onFailure)
     {
         CancelForegroundInput();
         if (foreground == 0)
         {
+            onFailure();
             return;
         }
 
         _focusOrigin = foreground;
-        _foregroundAction = onInput;
+        _tryFocus = tryFocus;
+        _onFocusFailure = onFailure;
         _focusDeadline = Environment.TickCount64 + 750;
         SendForegroundInputWhenReady();
-        if (_foregroundAction is not null)
+        if (_tryFocus is not null)
         {
             _focusTimer.Start();
         }
@@ -37,10 +41,12 @@ internal sealed partial class GlobalHotkeys
 
     private void SendForegroundInputWhenReady()
     {
-        if (_foregroundAction is null || Environment.TickCount64 >= _focusDeadline ||
-            WindowSetsNative.GetForegroundWindow() != _focusOrigin)
+        if (_tryFocus is null)
+            return;
+
+        if (!IsFocusOriginCurrent())
         {
-            CancelForegroundInput();
+            FailForegroundInput();
             return;
         }
 
@@ -50,29 +56,52 @@ internal sealed partial class GlobalHotkeys
         }
 
         // Регистрируем клавишу только на время запроса, чтобы Windows направила ввод нашей панели.
-        _focusSignalRegistered = RegisterHotKey(Handle, FocusSignalId, NoRepeat, FocusSignalKey);
-        if (!_focusSignalRegistered || !SendKey(FocusSignalKey))
+        var key = FocusSignalKey;
+        _focusSignalRegistered = RegisterHotKey(Handle, FocusSignalId, NoRepeat, key);
+        if (!_focusSignalRegistered)
         {
-            CancelForegroundInput();
+            key = FallbackFocusSignalKey;
+            if (GetAsyncKeyState(key) < 0)
+                return;
+
+            _focusSignalRegistered = RegisterHotKey(Handle, FocusSignalId, NoRepeat, key);
+        }
+
+        if (!_focusSignalRegistered || !SendKey(key))
+        {
+            FailForegroundInput();
         }
     }
 
     private void CompleteForegroundInput()
     {
-        var action = _foregroundAction;
-        var origin = _focusOrigin;
-        var withinDeadline = Environment.TickCount64 < _focusDeadline;
+        if (!_focusSignalRegistered || _tryFocus is not { } tryFocus)
+            return;
+
+        var canFocus = IsFocusOriginCurrent();
+        var onFailure = _onFocusFailure;
         CancelForegroundInput();
-        if (withinDeadline && WindowSetsNative.GetForegroundWindow() == origin)
+        if (!canFocus || !tryFocus())
         {
-            action?.Invoke();
+            onFailure?.Invoke();
         }
+    }
+
+    private bool IsFocusOriginCurrent() => Environment.TickCount64 < _focusDeadline &&
+        WindowSetsNative.GetForegroundWindow() == _focusOrigin;
+
+    private void FailForegroundInput()
+    {
+        var onFailure = _onFocusFailure;
+        CancelForegroundInput();
+        onFailure?.Invoke();
     }
 
     internal void CancelForegroundInput()
     {
         _focusTimer.Stop();
-        _foregroundAction = null;
+        _tryFocus = null;
+        _onFocusFailure = null;
         if (_focusSignalRegistered)
         {
             UnregisterHotKey(Handle, FocusSignalId);
@@ -120,11 +149,14 @@ internal sealed partial class GlobalHotkeys
         return sent >= 2 && released == releases.Length;
     }
 
-    internal static bool TryCloseTaskView(nint taskView)
+    internal static void TryCloseTaskView(nint taskView)
     {
         const ushort escape = (ushort)Keys.Escape;
-        return taskView != 0 && GetAsyncKeyState(escape) >= 0 && !BlockingKeys.Any(key => GetAsyncKeyState(key) < 0) &&
-            WindowSetsNative.GetForegroundWindow() == taskView && SendKey(escape);
+        if (taskView != 0 && GetAsyncKeyState(escape) >= 0 && !BlockingKeys.Any(key => GetAsyncKeyState(key) < 0) &&
+            WindowSetsNative.GetForegroundWindow() == taskView)
+        {
+            SendKey(escape);
+        }
     }
 
     private static NativeInput KeyInput(ushort key, uint flags = 0) =>

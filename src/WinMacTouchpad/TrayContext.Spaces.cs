@@ -59,8 +59,10 @@ internal sealed partial class TrayContext
             spaceSlide = null;
             if (error is null)
             {
-                if (target.Current != 0 && visible.CopyPreview() is { } preview)
-                    RememberPreview(new(target.Name, target.Current), preview);
+                if (pending.OutgoingIdentity is { } identity &&
+                    ReferenceEquals(identity, _windows.GetSpaceWindowIdentity(target.Current)) &&
+                    visible.TakePreview() is { } preview)
+                    RememberPreview(new(target.Name, target.Current), preview, identity, visible.Bounds);
                 finishingSlides.Add(target.Name, visible);
                 visible.Disposed += (_, _) =>
                 {
@@ -84,30 +86,41 @@ internal sealed partial class TrayContext
 
         var step = update.Direction == SwipeDirection.Left ? 1 : -1;
         _windows.PrepareSpaceSwitch(origin, step, out var planned);
-        pendingSpaceSwipe = new(origin, step, planned);
+        var outgoingIdentity = planned is { } switchPlan ? _windows.GetSpaceWindowIdentity(switchPlan.Current) : null;
+        pendingSpaceSwipe = new(origin, step, planned, outgoingIdentity);
         if (planned is not { } plan)
             return;
 
         var bounds = Screen.GetWorkingArea(origin);
         var replacingSlide = finishingSlides.ContainsKey(plan.Name);
-        if (!replacingSlide || plan.Current != 0)
-            spaceSlide = SpaceSlide.TryShowLive(bounds, -step, plan.Current, plan.Target, update.Progress);
-
-        if (spaceSlide is not null)
-            DismissFinishingSlide(plan.Name);
-        else if (!replacingSlide && spacePreviews.TryGetValue(new(plan.Name, plan.Target), out var preview))
+        var incomingKey = new SpacePreviewKey(plan.Name, plan.Target);
+        spacePreviews.TryGetValue(incomingKey, out var preview);
+        if (preview is not null && (preview.Bounds != bounds ||
+            !ReferenceEquals(preview.Identity, _windows.GetSpaceWindowIdentity(plan.Target))))
         {
-            if (preview.Image.Size == bounds.Size)
-            {
+            RemovePreview(incomingKey);
+            preview = null;
+        }
+
+        // При восстановлении приложения поверхность DWM может кратко показать пустой кадр.
+        // Сохраняем только незакрытое окно до появления слоя анимации.
+        if (!replacingSlide || plan.Current != 0)
+            spaceSlide = SpaceSlide.TryShowLive(bounds, -step, plan.Current, plan.Target, update.Progress,
+                preview?.Image, captureOutgoing: !replacingSlide && outgoingIdentity is not null);
+
+        if (spaceSlide is null && !replacingSlide && preview is not null)
+            spaceSlide = SpaceSlide.TryShow(bounds, -step, preview.Image, update.Progress);
+        if (spaceSlide is not null)
+        {
+            if (preview is not null)
                 preview.LastUse = ++previewAccess;
-                spaceSlide = SpaceSlide.TryShow(bounds, -step, preview.Image, update.Progress);
-            }
+            DismissFinishingSlide(plan.Name);
         }
     }
 
-    private void RememberPreview(SpacePreviewKey key, Bitmap preview)
+    private void RememberPreview(SpacePreviewKey key, Bitmap preview, object identity, Rectangle bounds)
     {
-        var entry = new CachedSpacePreview(preview, ++previewAccess);
+        var entry = new CachedSpacePreview(preview, identity, bounds, ++previewAccess);
         if (entry.Bytes > PreviewBudgetPerMonitor)
         {
             preview.Dispose();
@@ -167,11 +180,13 @@ internal sealed partial class TrayContext
     }
 
     private readonly record struct SpacePreviewKey(string Monitor, nint Window);
-    private sealed class CachedSpacePreview(Bitmap image, long lastUse)
+    private sealed class CachedSpacePreview(Bitmap image, object identity, Rectangle bounds, long lastUse)
     {
         internal Bitmap Image { get; } = image;
+        internal object Identity { get; } = identity;
+        internal Rectangle Bounds { get; } = bounds;
         internal long Bytes { get; } = (long)image.Width * image.Height * 4;
         internal long LastUse { get; set; } = lastUse;
     }
-    private sealed record PendingSpaceSwipe(Point Origin, int Step, SpaceSwitch? Plan);
+    private sealed record PendingSpaceSwipe(Point Origin, int Step, SpaceSwitch? Plan, object? OutgoingIdentity);
 }

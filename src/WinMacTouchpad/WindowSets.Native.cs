@@ -10,15 +10,32 @@ internal static class WindowSetsNative
     internal const uint MinimizeStart = 0x0016;
     internal const uint MinimizeEnd = 0x0017;
 
-    internal static string? MonitorName(nint monitor)
-    {
-        if (monitor == 0)
-        {
-            return null;
-        }
+    internal static string? MonitorName(nint monitor) =>
+        TryGetMonitorInfo(monitor, out var info) ? info.DeviceName : null;
 
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        return GetMonitorInfoW(monitor, ref info) ? info.DeviceName : null;
+    internal static bool TryGetMonitorBounds(nint monitor, out NativeRect bounds)
+    {
+        var found = TryGetMonitorInfo(monitor, out var info);
+        bounds = info.Monitor;
+        return found;
+    }
+
+    private static bool TryGetMonitorInfo(nint monitor, out MonitorInfo info)
+    {
+        info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return monitor != 0 && GetMonitorInfoW(monitor, ref info);
+    }
+
+    internal static bool IsWindowCloaked(nint window)
+    {
+        const int cloakedAttribute = 14;
+        return DwmGetWindowAttribute(window, cloakedAttribute, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+    }
+
+    internal static bool TryGetExtendedFrameBounds(nint window, out NativeRect bounds)
+    {
+        const int extendedFrameBounds = 9;
+        return DwmGetFrameBounds(window, extendedFrameBounds, out bounds, Marshal.SizeOf<NativeRect>()) == 0;
     }
 
     internal static IVirtualDesktopManager? CreateDesktopManager()
@@ -38,8 +55,8 @@ internal static class WindowSetsNative
     private struct MonitorInfo
     {
         internal int Size;
-        internal Rect Monitor;
-        internal Rect WorkArea;
+        internal NativeRect Monitor;
+        internal NativeRect WorkArea;
         internal int Flags;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
@@ -47,7 +64,7 @@ internal static class WindowSetsNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
+    internal struct NativeRect
     {
         internal int Left;
         internal int Top;
@@ -65,6 +82,13 @@ internal static class WindowSetsNative
     }
 
     internal delegate void WinEventProcedure(nint hook, uint type, nint window, int objectId, int childId, uint thread, uint time);
+
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal delegate bool EnumWindowProcedure(nint window, nint parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumWindows(EnumWindowProcedure callback, nint parameter);
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
@@ -125,6 +149,16 @@ internal static class WindowSetsNative
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute", ExactSpelling = true)]
+    private static extern int DwmGetFrameBounds(nint window, int attribute, out NativeRect bounds, int size);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetWindowRect(nint window, out NativeRect bounds);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

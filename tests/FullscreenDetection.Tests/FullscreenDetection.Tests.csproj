@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WinMacTouchpad/SpaceWindows.cs" Link="SpaceWindows.cs" />
+    <Compile Include="../../src/WinMacTouchpad/WindowSets.Native.cs" Link="WindowSets.Native.cs" />
   </ItemGroup>
 </Project>

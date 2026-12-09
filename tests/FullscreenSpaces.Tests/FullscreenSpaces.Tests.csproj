@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../../src/WinMacTouchpad/WindowSets*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../../src/WinMacTouchpad/SpaceWindows.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../src/WinMacTouchpad/SpacePreviewCapture.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

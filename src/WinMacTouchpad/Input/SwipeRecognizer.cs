@@ -36,7 +36,6 @@ internal sealed class SwipeRecognizer
     private int verticalDirection;
     private bool consumed;
     private SwipeDirection spaceDirection;
-    private double spaceProgress;
     private bool spaceThresholdMet;
 
     internal SpaceSwipeUpdate Space { get; private set; }
@@ -203,9 +202,9 @@ internal sealed class SwipeRecognizer
 
         var sign = spaceDirection == SwipeDirection.Left ? -1 : 1;
         var distance = sign * x;
-        spaceProgress = Math.Clamp((distance - PreviewDistance) / (SlideDistance - PreviewDistance), 0, 1);
+        var progress = Math.Clamp((distance - PreviewDistance) / (SlideDistance - PreviewDistance), 0, 1);
         spaceThresholdMet = horizontal && distance >= SwipeDistance && AllMoved(offsets, sign);
-        Space = new(SpaceSwipePhase.Preview, spaceDirection, spaceProgress);
+        Space = new(SpaceSwipePhase.Preview, spaceDirection, progress);
     }
 
     private void FinishSpace(bool commit)
@@ -214,7 +213,7 @@ internal sealed class SwipeRecognizer
             return;
 
         Space = new(commit && spaceThresholdMet ? SpaceSwipePhase.Commit : SpaceSwipePhase.Cancel,
-            spaceDirection, spaceProgress);
+            spaceDirection, 0);
         spaceDirection = SwipeDirection.None;
         spaceThresholdMet = false;
     }

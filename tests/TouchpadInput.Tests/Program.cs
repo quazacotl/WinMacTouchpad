@@ -3,6 +3,8 @@ using WinMacTouchpad.Input;
 var checks = new (string Name, Action Run)[]
 {
     (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
+    (nameof(IgnoreDisabledWindowsGestureAssignments), IgnoreDisabledWindowsGestureAssignments),
+    (nameof(ReportWindowsGestureConflictsAndUnknowns), ReportWindowsGestureConflictsAndUnknowns),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
     (nameof(SwipeDownExactlyOnce), SwipeDownExactlyOnce),
     (nameof(SwipeUpExactlyOnce), SwipeUpExactlyOnce),
@@ -42,6 +44,38 @@ static void RespectEffectiveTouchpadState()
     Equal(TouchpadState.Inactive, TouchpadStatus.Decode(0), "no touchpad");
     Equal(TouchpadState.Active, TouchpadStatus.Decode(0x19), "touchpad active without a mouse");
     Equal(TouchpadState.Active, TouchpadStatus.Decode(0x1D), "touchpad configured to stay active with a mouse");
+}
+
+static void IgnoreDisabledWindowsGestureAssignments()
+{
+    var status = WindowsGestureSettings.Inspect(name => name switch
+    {
+        "ThreeFingerSlideEnabled" or "FourFingerSlideEnabled" => 0,
+        "FourFingerUp" or "FourFingerDown" => 2,
+        _ => null
+    });
+    Equal(0, status.Conflicts.Count, "old swipe mappings do not conflict when the group is disabled");
+    Equal(0, status.Unverified.Count, "disabled groups need no per-direction values");
+}
+
+static void ReportWindowsGestureConflictsAndUnknowns()
+{
+    var status = WindowsGestureSettings.Inspect(name => name switch
+    {
+        "ThreeFingerSlideEnabled" => 2,
+        "FourFingerSlideEnabled" => 0xffff,
+        "FourFingerLeft" => 0,
+        "FourFingerRight" => int.MaxValue,
+        "FourFingerUp" => 2,
+        "ThreeFingerTapEnabled" => 1,
+        _ => null
+    });
+    Equal("свайпы тремя пальцами", string.Join(", ", status.Conflicts), "active Windows presets are listed");
+    Equal("свайпы четырьмя пальцами →↑↓", string.Join(", ", status.Unverified),
+        "custom assignments and missing values require verification");
+    var unknown = WindowsGestureSettings.Inspect(_ => null);
+    Equal(0, unknown.Conflicts.Count, "missing settings do not produce false conflicts");
+    Equal(2, unknown.Unverified.Count, "missing settings do not claim that Windows gestures are disabled");
 }
 
 static void SwipeExactlyOnce()
@@ -197,7 +231,9 @@ static void SpaceSlideWaitsForReleaseAndCanReverse()
     Equal(true, longer.Space.Progress > preview.Progress, "space follows the fingers");
     var reversed = gestures.Read(Contacts(4, dx: 0.04), 450).Space;
     Equal(true, reversed.Progress < preview.Progress, "preview follows the return motion");
-    Equal(SpaceSwipePhase.Cancel, gestures.Read([], 500).Space.Phase, "short release cancels even after passing the threshold earlier");
+    var cancelled = gestures.Read([], 500).Space;
+    Equal(SpaceSwipePhase.Cancel, cancelled.Phase, "short release cancels even after passing the threshold earlier");
+    Equal(0d, cancelled.Progress, "only held contacts report preview progress");
 
     gestures.Read(Contacts(4), 600);
     gestures.Read(Contacts(4, dx: -0.13), 700);

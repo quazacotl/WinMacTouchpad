@@ -6,9 +6,12 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WinMacTouchpad/ExposeWindows.cs" Link="ExposeWindows.cs" />
+    <Compile Include="../../src/WinMacTouchpad/GlobalHotkeys.cs" Link="GlobalHotkeys.cs" />
+    <Compile Include="../../src/WinMacTouchpad/GlobalHotkeys.Focus.cs" Link="GlobalHotkeys.Focus.cs" />
     <Compile Include="../../src/WinMacTouchpad/WindowSets.Native.cs" Link="WindowSets.Native.cs" />
   </ItemGroup>
 </Project>
