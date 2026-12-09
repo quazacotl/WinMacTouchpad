@@ -25,14 +25,14 @@ internal sealed partial class WindowSets
 
         if (windowHook == 0)
         {
-            return "Не удалось подключиться к событиям окон Windows.";
+            return UiText.WindowEventsError;
         }
 
         var monitor = MonitorFromPoint(point, 0);
         var name = MonitorName(monitor);
         if (name is null)
         {
-            return "Не удалось определить монитор под курсором.";
+            return UiText.MonitorError;
         }
 
         PruneClosedWindows();
@@ -68,7 +68,7 @@ internal sealed partial class WindowSets
     {
         var (monitor, name, _, target) = plan;
         var spaces = spacesByMonitor[name];
-        const string switchError = "Некоторые окна не приняли команду переключения.";
+        var switchError = UiText.SwitchWindowsError;
         // Сначала отправляем запросы на восстановление входящих окон.
         if (!IsTrackedOnMonitor(target, monitor) || !TryRestore(target, windows[target]))
         {

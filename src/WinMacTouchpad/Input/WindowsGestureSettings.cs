@@ -31,15 +31,14 @@ internal static class WindowsGestureSettings
     {
         var conflicts = new List<string>();
         var unverified = new List<string>();
-        InspectSwipes("ThreeFinger", "тремя пальцами", read, conflicts, unverified);
-        InspectSwipes("FourFinger", "четырьмя пальцами", read, conflicts, unverified);
+        InspectSwipes("ThreeFinger", UiText.ThreeFingerSwipes, read, conflicts, unverified);
+        InspectSwipes("FourFinger", UiText.FourFingerSwipes, read, conflicts, unverified);
         return new(conflicts, unverified);
     }
 
-    private static void InspectSwipes(string prefix, string fingers, Func<string, int?> read,
+    private static void InspectSwipes(string prefix, string label, Func<string, int?> read,
         List<string> conflicts, List<string> unverified)
     {
-        var label = $"свайпы {fingers}";
         switch (read(prefix + "SlideEnabled"))
         {
             case 0:

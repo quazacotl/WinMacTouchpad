@@ -15,12 +15,11 @@ internal sealed partial class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _hotkeyStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _gestureStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _gestureUnverified = new() { Enabled = false };
-    private const string StartupLabel = "Запись в автозагрузке Windows";
-    private readonly ToolStripMenuItem _startup = new(StartupLabel)
+    private readonly ToolStripMenuItem _startup = new(UiText.StartupLabel)
     {
-        ToolTipText = "Разрешение запуска задаётся в разделе «Параметры → Приложения → Автозагрузка».",
+        ToolTipText = UiText.StartupHint,
     };
-    private readonly ToolStripMenuItem _manualMode = new("Ручные наборы") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _manualMode = new(UiText.ManualSets) { CheckOnClick = true };
     private readonly System.Windows.Forms.Timer _taskViewCloseTimer = new() { Interval = 100 };
     private readonly NotifyIcon _icon;
     private TrayToast? _toast;
@@ -40,12 +39,12 @@ internal sealed partial class TrayContext : ApplicationContext
             _gestureUnverified,
             _hotkeyStatus,
             new ToolStripSeparator(),
-            new ToolStripMenuItem("Настройки жестов Windows", null, (_, _) => OpenWindowsGestureSettings()),
-            new ToolStripMenuItem("Открыть инструкцию", null, (_, _) => ShowInstructions()),
+            new ToolStripMenuItem(UiText.GestureSettings, null, (_, _) => OpenWindowsGestureSettings()),
+            new ToolStripMenuItem(UiText.OpenGuide, null, (_, _) => ShowInstructions()),
             _manualMode,
             _startup,
-            new ToolStripMenuItem("Восстановить окна", null, (_, _) => RestoreFromMenu()),
-            new ToolStripMenuItem("Выйти", null, (_, _) => ExitThread()),
+            new ToolStripMenuItem(UiText.RestoreWindows, null, (_, _) => RestoreFromMenu()),
+            new ToolStripMenuItem(UiText.Exit, null, (_, _) => ExitThread()),
         ]);
         _menu.Opening += (_, _) =>
         {
@@ -94,7 +93,7 @@ internal sealed partial class TrayContext : ApplicationContext
         });
         _hotkeyStatus.Text = unavailable.Count == 0
             ? "Ctrl+Alt+Shift + 1 / 2 / ← / → / ↓"
-            : $"Недоступно: Ctrl+Alt+Shift + {string.Join(" / ", unavailable)}";
+            : UiText.HotkeysUnavailable(string.Join(" / ", unavailable));
         _icon.Visible = true;
 
         void Register(Keys key, string label, Action action)
@@ -112,13 +111,13 @@ internal sealed partial class TrayContext : ApplicationContext
         {
             var state = StartupRegistration.Read(Registry.CurrentUser, Application.ExecutablePath);
             _startup.Checked = state == StartupRegistrationState.Current;
-            _startup.Text = state == StartupRegistrationState.OtherCommand ? "Обновить путь автозапуска" : StartupLabel;
+            _startup.Text = state == StartupRegistrationState.OtherCommand ? UiText.UpdateStartupPath : UiText.StartupLabel;
             _startup.Enabled = true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
         {
             _startup.Checked = false;
-            _startup.Text = StartupLabel;
+            _startup.Text = UiText.StartupLabel;
             _startup.Enabled = false;
         }
     }
@@ -131,7 +130,7 @@ internal sealed partial class TrayContext : ApplicationContext
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
         {
-            Report("Не удалось изменить автозапуск WinMacTouchpad.");
+            Report(UiText.StartupError);
         }
 
         RefreshStartup();
@@ -141,12 +140,12 @@ internal sealed partial class TrayContext : ApplicationContext
     {
         var status = WindowsGestureSettings.Read();
         if (status.Conflicts.Count > 0)
-            _gestureStatus.Text = $"Конфликты Windows: {string.Join(", ", status.Conflicts)}";
+            _gestureStatus.Text = UiText.GestureConflicts(string.Join(", ", status.Conflicts));
         else
-            _gestureStatus.Text = "Свайпы Windows: конфликтов нет";
+            _gestureStatus.Text = UiText.NoGestureConflicts;
         _gestureStatus.Available = status.Conflicts.Count > 0 || status.Unverified.Count == 0;
         _gestureUnverified.Available = status.Unverified.Count > 0;
-        _gestureUnverified.Text = $"Проверь в Windows: {string.Join(", ", status.Unverified)}";
+        _gestureUnverified.Text = UiText.VerifyGestures(string.Join(", ", status.Unverified));
     }
 
     private void ShowInstructions()
@@ -163,7 +162,7 @@ internal sealed partial class TrayContext : ApplicationContext
         }
         catch (Win32Exception)
         {
-            Report("Не удалось открыть настройки тачпада Windows.");
+            Report(UiText.TouchpadSettingsError);
         }
     }
 
@@ -172,27 +171,27 @@ internal sealed partial class TrayContext : ApplicationContext
         var state = TouchpadStatus.Read();
         if (state == TouchpadState.Inactive)
         {
-            return "Тачпад: неактивен в Windows";
+            return UiText.TouchpadInactive;
         }
 
         if (state == TouchpadState.Unknown)
         {
-            return "Тачпад: состояние недоступно";
+            return UiText.TouchpadUnknown;
         }
 
         if (_touchpad is null)
         {
-            return $"Тачпад: ошибка регистрации Win32 {_inputError}";
+            return UiText.TouchpadInputError(_inputError);
         }
 
         if (_touchpad.HasSeenFourContacts)
         {
-            return "Тачпад: получены четыре контакта";
+            return UiText.FourContacts;
         }
 
         return _touchpad.HasReceivedReports
-            ? "Тачпад: данные получены, ждём четыре контакта"
-            : "Тачпад: ждём данные";
+            ? UiText.WaitingForFourContacts
+            : UiText.WaitingForTouchpad;
     }
 
     private void HandleSwipe(SwipeDirection direction)
@@ -252,7 +251,7 @@ internal sealed partial class TrayContext : ApplicationContext
         if (Environment.TickCount64 >= _taskViewCloseDeadline)
         {
             _taskViewCloseTimer.Stop();
-            Report("Не удалось закрыть представление задач Windows.");
+            Report(UiText.CloseTaskViewError);
             return;
         }
 
@@ -271,7 +270,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
         if (!GlobalHotkeys.TryOpenTaskView())
         {
-            Report("Не удалось открыть представление задач Windows.");
+            Report(UiText.OpenTaskViewError);
             return;
         }
 
@@ -313,7 +312,7 @@ internal sealed partial class TrayContext : ApplicationContext
         {
             if (!_windows.IsOnCurrentDesktop(window.Handle) || !ExposeWindows.TryActivate(window))
             {
-                Report("Не удалось открыть выбранное окно.");
+                Report(UiText.OpenWindowError);
             }
         });
         _exposePicker = picker;
@@ -333,7 +332,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
                 picker.Close();
                 if (activeWindow == foreground)
-                    Report("Не удалось передать фокус обзору окон.");
+                    Report(UiText.FocusOverviewError);
             });
         }
     }
@@ -347,7 +346,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
         Report(_manualMode.Checked
             ? _windows.AssignForeground(setIndex)
-            : "Для назначения окон включи «Ручные наборы» в меню трея.");
+            : UiText.EnableManualSets);
     }
 
     private void Report(string? message)

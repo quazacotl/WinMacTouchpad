@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/WinMacTouchpad/UiText.cs" Link="UiText.cs" />
     <Compile Include="../../src/WinMacTouchpad/WindowSets*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../../src/WinMacTouchpad/SpaceWindows.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>

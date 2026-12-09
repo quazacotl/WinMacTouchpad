@@ -23,29 +23,16 @@ internal static class TrayAppearance
     {
         var dialog = new Form
         {
-            Text = "Инструкция WinMacTouchpad", Icon = icon, BackColor = Surface, ForeColor = Text,
+            Text = UiText.GuideTitle, Icon = icon, BackColor = Surface, ForeColor = Text,
             StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(630, 545),
             MinimumSize = new Size(420, 370), MaximizeBox = false, MinimizeBox = false,
             AutoScaleMode = AutoScaleMode.Dpi
         };
         dialog.HandleCreated += (_, _) => ApplyWindowStyle(dialog);
-        var body = new InstructionScrollView("""
-                1. Отключи штатные свайпы Windows
-                Открой «Параметры → Bluetooth и устройства → Сенсорная панель». В разделах жестов с тремя и четырьмя пальцами выбери «Ничего» для свайпов. В дополнительных жестах проверь все четыре направления.
-
-                2. Жесты WinMacTouchpad
-                • Четыре пальца влево или вправо перелистывают развёрнутые окна на мониторе под курсором.
-                • Четыре пальца вверх открывают Представление задач. Свайп вниз закрывает его или открывает обзор окон активного приложения.
-                • В обзоре выбирай окно двумя пальцами или стрелками. Enter и щелчок открывают окно. Esc закрывает обзор.
-                • Веди тремя пальцами, чтобы выделить текст или перетащить окно за заголовок.
-
-                3. Ручные наборы
-                Включи «Ручные наборы» в меню. Активируй окно и нажми Ctrl+Alt+Shift+1 или Ctrl+Alt+Shift+2. Повтори для остальных окон.
-                Свайп четырьмя пальцами вправо выбирает первый набор, влево — второй.
-                """);
-        var close = MakeButton("Закрыть");
+        var body = new InstructionScrollView(UiText.Guide);
+        var close = MakeButton(UiText.Close);
         close.DialogResult = DialogResult.OK;
-        var settings = MakeButton("Настройки тачпада Windows");
+        var settings = MakeButton(UiText.TouchpadSettings);
         settings.Click += (_, _) => openSettings();
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.AddRange([close, settings]);
@@ -174,7 +161,7 @@ internal sealed class TrayToast : Form
         StartPosition = FormStartPosition.Manual;
         BackColor = TrayAppearance.Border;
         Padding = new Padding(1);
-        AccessibleName = "Уведомление WinMacTouchpad";
+        AccessibleName = UiText.Notification;
         badge = icon.ToBitmap();
 
         var content = new Panel { Dock = DockStyle.Fill, BackColor = TrayAppearance.Surface };
@@ -185,7 +172,7 @@ internal sealed class TrayToast : Form
         var body = new Label { Text = message, ForeColor = TrayAppearance.Muted,
             Location = new Point(16, 48), Size = new Size(315, 48) };
         var dismiss = new Label { Text = "×", ForeColor = TrayAppearance.Text, Cursor = Cursors.Hand,
-            AccessibleName = "Закрыть", Location = new Point(318, 12), Size = new Size(21, 21),
+            AccessibleName = UiText.Close, Location = new Point(318, 12), Size = new Size(21, 21),
             TextAlign = ContentAlignment.MiddleCenter };
         dismiss.Click += (_, _) => Close();
         content.Controls.AddRange([picture, title, body, dismiss]);

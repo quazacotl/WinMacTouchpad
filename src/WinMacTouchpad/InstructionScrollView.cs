@@ -16,7 +16,7 @@ internal sealed class InstructionScrollView : Control
         Dock = DockStyle.Fill;
         BackColor = TrayAppearance.Surface;
         ForeColor = TrayAppearance.Text;
-        AccessibleName = "Инструкция WinMacTouchpad";
+        AccessibleName = UiText.GuideTitle;
         AccessibleDescription = text;
         TabStop = true;
         SetStyle(ControlStyles.Selectable | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);

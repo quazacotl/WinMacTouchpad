@@ -42,7 +42,7 @@ internal sealed class TouchpadInput : NativeWindow, IDisposable
         var error = Marshal.GetLastWin32Error();
         DestroyHandle();
         dragWatchdog.Dispose();
-        throw new Win32Exception(error, "Не удалось зарегистрировать фоновый ввод тачпада.");
+        throw new Win32Exception(error, UiText.TouchpadRegistrationError);
     }
 
     internal bool HasReceivedReports { get; private set; }

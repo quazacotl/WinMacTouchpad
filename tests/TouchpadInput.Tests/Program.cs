@@ -1,3 +1,4 @@
+using System.Globalization;
 using WinMacTouchpad.Input;
 
 var checks = new (string Name, Action Run)[]
@@ -5,6 +6,7 @@ var checks = new (string Name, Action Run)[]
     (nameof(RespectEffectiveTouchpadState), RespectEffectiveTouchpadState),
     (nameof(IgnoreDisabledWindowsGestureAssignments), IgnoreDisabledWindowsGestureAssignments),
     (nameof(ReportWindowsGestureConflictsAndUnknowns), ReportWindowsGestureConflictsAndUnknowns),
+    (nameof(LocalizeGestureStatus), LocalizeGestureStatus),
     (nameof(SwipeExactlyOnce), SwipeExactlyOnce),
     (nameof(SwipeDownExactlyOnce), SwipeDownExactlyOnce),
     (nameof(SwipeUpExactlyOnce), SwipeUpExactlyOnce),
@@ -60,6 +62,8 @@ static void IgnoreDisabledWindowsGestureAssignments()
 
 static void ReportWindowsGestureConflictsAndUnknowns()
 {
+    var previous = CultureInfo.CurrentUICulture;
+    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ru-RU");
     var status = WindowsGestureSettings.Inspect(name => name switch
     {
         "ThreeFingerSlideEnabled" => 2,
@@ -76,6 +80,28 @@ static void ReportWindowsGestureConflictsAndUnknowns()
     var unknown = WindowsGestureSettings.Inspect(_ => null);
     Equal(0, unknown.Conflicts.Count, "missing settings do not produce false conflicts");
     Equal(2, unknown.Unverified.Count, "missing settings do not claim that Windows gestures are disabled");
+    CultureInfo.CurrentUICulture = previous;
+}
+
+static void LocalizeGestureStatus()
+{
+    var previous = CultureInfo.CurrentUICulture;
+    try
+    {
+        foreach (var culture in new[] { "en-US", "de-DE", "ru-RU" })
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var status = WindowsGestureSettings.Inspect(_ => 1);
+            Equal(culture == "ru-RU" ? "свайпы тремя пальцами" : "three-finger swipes",
+                status.Conflicts[0], $"three-finger label for {culture}");
+            Equal(culture == "ru-RU" ? "свайпы четырьмя пальцами" : "four-finger swipes",
+                status.Conflicts[1], $"four-finger label for {culture}");
+        }
+    }
+    finally
+    {
+        CultureInfo.CurrentUICulture = previous;
+    }
 }
 
 static void SwipeExactlyOnce()

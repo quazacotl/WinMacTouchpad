@@ -26,7 +26,7 @@ internal sealed class ExposeTile : Button
         Size = new Size(width, previewHeight + 3 * inset + titleHeight + statusHeight);
         Margin = new Padding(0, 0, inset, inset);
         Text = window.Title;
-        AccessibleName = window.IsMinimized ? $"Свёрнутое окно: {window.Title}" : window.Title;
+        AccessibleName = window.IsMinimized ? UiText.MinimizedWindow(window.Title) : window.Title;
         UseMnemonic = false;
         Cursor = Cursors.Hand;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -55,7 +55,7 @@ internal sealed class ExposeTile : Button
         graphics.DrawString(window.Title, Font, titleBrush, TitleBounds, titleFormat);
         if (window.IsMinimized)
         {
-            TextRenderer.DrawText(graphics, "Свёрнуто", statusFont, StatusBounds, ExposeColors.Muted,
+            TextRenderer.DrawText(graphics, UiText.Minimized, statusFont, StatusBounds, ExposeColors.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         }
     }

@@ -26,17 +26,17 @@ internal sealed partial class WindowSets : IDisposable
     {
         if (windowHook == 0)
         {
-            return "Не удалось подключиться к событиям окон Windows.";
+            return UiText.WindowEventsError;
         }
 
         var window = GetAncestor(GetForegroundWindow(), 2 /* GA_ROOT */);
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId || !TryAssignWindow(window, setIndex))
         {
-            return "Не удалось назначить активное окно. Выбери обычное окно приложения.";
+            return UiText.AssignWindowError;
         }
 
-        return $"Окно назначено набору {setIndex + 1} на своём мониторе.";
+        return UiText.AssignedToSet(setIndex + 1);
     }
 
     internal bool TryAssignWindow(nint window, int setIndex)
@@ -83,7 +83,7 @@ internal sealed partial class WindowSets : IDisposable
     {
         if (!GetCursorPos(out var point))
         {
-            return "Не удалось определить положение курсора.";
+            return UiText.CursorPositionError;
         }
 
         return automatic ? SwitchSpaceAtPoint(point, direction) : SwitchAtPoint(point, direction);
@@ -99,7 +99,7 @@ internal sealed partial class WindowSets : IDisposable
         var monitor = MonitorName(MonitorFromPoint(point, 0));
         if (monitor is null)
         {
-            return "Не удалось определить монитор под курсором.";
+            return UiText.MonitorError;
         }
 
         var target = direction > 0 ? 1 : 0;
@@ -124,7 +124,7 @@ internal sealed partial class WindowSets : IDisposable
             }
         }
 
-        return failures == 0 ? null : "Некоторые окна не приняли команду переключения.";
+        return failures == 0 ? null : UiText.SwitchWindowsError;
     }
 
     internal string RestoreAll()
@@ -152,8 +152,8 @@ internal sealed partial class WindowSets : IDisposable
         }
 
         return failures > 0
-            ? "Некоторые окна не приняли команду восстановления. Их можно открыть с панели задач."
-            : restored > 0 ? "Окна восстанавливаются." : "Нет окон, свёрнутых утилитой.";
+            ? UiText.RestoreWindowsError
+            : restored > 0 ? UiText.RestoringWindows : UiText.NoMinimizedWindows;
     }
 
     public void Dispose()

@@ -158,7 +158,7 @@ internal static class ExposeWindows
             return false;
         }
 
-        candidate = new ExposeWindow(window, title.Length == 0 ? "Без названия" : title, processId, isMinimized);
+        candidate = new ExposeWindow(window, title.Length == 0 ? UiText.Untitled : title, processId, isMinimized);
         return true;
     }
 

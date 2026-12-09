@@ -18,7 +18,7 @@ internal sealed class ExposePicker : Form
     internal ExposePicker(IReadOnlyList<ExposeWindow> windows, Rectangle workArea, int dpi, Action<ExposeWindow> choose)
     {
         this.choose = choose;
-        Text = "Окна приложения";
+        Text = UiText.AppWindows;
         AccessibleName = Text;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -51,7 +51,7 @@ internal sealed class ExposePicker : Form
                 tiles.ScrollControlIntoView(button);
                 PositionThumbnails();
             };
-            titles.SetToolTip(button, window.IsMinimized ? $"Свёрнутое окно: {window.Title}" : window.Title);
+            titles.SetToolTip(button, window.IsMinimized ? UiText.MinimizedWindow(window.Title) : window.Title);
             button.Location = new Point(margin + (items.Count % columns) * (width + gap),
                 (items.Count / columns) * (button.Height + gap));
             items.Add(new Tile(window, button));
@@ -82,7 +82,7 @@ internal sealed class ExposePicker : Form
             Padding = new Padding(margin, 0, margin, Dip(4, dpi)),
             Font = statusFont,
             ForeColor = ExposeColors.Muted,
-            Text = "Стрелки — выбор     Enter — открыть     Esc — закрыть",
+            Text = UiText.OverviewKeys,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
         });
@@ -95,7 +95,7 @@ internal sealed class ExposePicker : Form
         var close = new Button
         {
             Text = "×",
-            AccessibleName = "Закрыть обзор",
+            AccessibleName = UiText.CloseOverview,
             Font = headerFont,
             FlatStyle = FlatStyle.Flat,
             BackColor = ExposeColors.Surface,
